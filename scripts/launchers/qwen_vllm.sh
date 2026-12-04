@@ -5,7 +5,27 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.."
 usage() {
     printf 'Usage: %s {all|serve|check|run} {14B|32B} [options]\n' "${0##*/}"
     printf 'Use all to start a private vLLM engine and run iCoRe in one command.\n'
+    printf 'Set ICORE_PYTHON and ICORE_VLLM_BIN to select their executables separately.\n'
     printf 'Example: bash %s all 14B --diagnostic-paths\n' "${BASH_SOURCE[0]}"
+}
+
+resolve_icore_python() {
+    local candidate="${ICORE_PYTHON:-${PYTHON:-}}"
+    local conda_executable="${CONDA_EXE:-conda}"
+    if [[ -z "$candidate" && "${CONDA_DEFAULT_ENV:-}" == icore && -n "${CONDA_PREFIX:-}" && -x "$CONDA_PREFIX/bin/python" ]]; then
+        candidate="$CONDA_PREFIX/bin/python"
+    fi
+    if [[ -z "$candidate" ]]; then
+        candidate="$("$conda_executable" run -n icore python -c 'import sys; print(sys.executable)' 2>/dev/null)" || candidate=
+        if [[ ! -x "$candidate" ]]; then
+            candidate=python
+        fi
+    fi
+    if type -P -- "$candidate"; then
+        return
+    fi
+    printf 'iCoRe Python is not executable: %s. Set ICORE_PYTHON to the Python in your iCoRe environment.\n' "$candidate" >&2
+    return 127
 }
 
 resolve_vllm() {
@@ -59,7 +79,8 @@ model="Qwen/Qwen2.5-Coder-${size}-Instruct"
 port="${ICORE_VLLM_PORT:-8123}"
 case "$action" in
     all)
-        exec "${PYTHON:-python}" -m scripts.run_qwen_vllm "$size" "$@"
+        icore_python="$(resolve_icore_python)"
+        exec "$icore_python" -m scripts.run_qwen_vllm "$size" "$@"
         ;;
     serve)
         # Use the GPUs allocated to this process by CUDA_VISIBLE_DEVICES or the scheduler.
@@ -77,11 +98,12 @@ case "$action" in
             --generation-config vllm --enable-auto-tool-choice --tool-call-parser hermes "$@"
         ;;
     check|run)
+        icore_python="$(resolve_icore_python)"
         export ICORE_VLLM_BASE_URL="${ICORE_VLLM_BASE_URL:-http://127.0.0.1:$port/v1}"
         if [[ "$action" == check ]]; then
-            exec "${PYTHON:-python}" -m scripts.check_qwen_vllm "$model" "$@"
+            exec "$icore_python" -m scripts.check_qwen_vllm "$model" "$@"
         fi
-        export MODEL="$model"
+        export MODEL="$model" PYTHON="$icore_python"
         exec bash scripts/launchers/run_retrieval_brt_swt_verified.sh "$@"
         ;;
     *) usage >&2; exit 2 ;;

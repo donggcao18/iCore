@@ -1,6 +1,7 @@
 import os
 import re
 import json
+import shlex
 import subprocess
 from functools import lru_cache
 from datetime import datetime
@@ -15,24 +16,25 @@ def repo_path(proj):
 class TimeoutException(Exception):
     pass
 
-def swe_test_cmd(proj, version, test_name):
+def swe_test_cmd(proj, version, test_name, *, python='python'):
     if '/' in proj:
         proj = proj.split('/')[1]
+    pytest = f'{shlex.quote(python)} -m pytest'
     if proj in {'astropy', 'matplotlib', 'flask', 'xarray', 'pylint', 'scikit-learn', 'sphinx', 'requests'}:
         test_name = test_name.split('::')
         test_name[-1] = test_name[-1].replace('.', '::')
         test_name = '::'.join(test_name)
-        return f'python -m pytest --no-header --tb=short --show-capture=no --disable-warnings -p no:cacheprovider {test_name}'
+        return f'{pytest} --no-header --tb=short --show-capture=no --disable-warnings -p no:cacheprovider {shlex.quote(test_name)}'
     elif proj == 'seaborn':
         test_name = test_name.split('::')
         test_name[-1] = test_name[-1].replace('.', '::')
         test_name = '::'.join(test_name)
-        return f'pytest --no-header --show-capture=no --disable-warnings {test_name}'
+        return f'{pytest} --no-header --show-capture=no --disable-warnings {shlex.quote(test_name)}'
     elif proj == 'pytest':
         test_name = test_name.split('::')
         test_name[-1] = test_name[-1].replace('.', '::')
         test_name = '::'.join(test_name)
-        return f'pytest --disable-warnings --show-capture=no {test_name} -v'
+        return f'{pytest} --disable-warnings --show-capture=no {shlex.quote(test_name)} -v'
     elif proj == 'django':
         test_name = test_name.replace('.py', '').replace('/', '.').replace('::', '.')
         if test_name.startswith('tests'):

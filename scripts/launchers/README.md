@@ -54,6 +54,11 @@ buggy/fixed outcomes to `execution_results.json` and reproduction totals/rates t
 `summary.json`. Keep the model, repository, iteration count, sample count, and
 output root consistent with the generation run.
 
+To evaluate saved candidates again after fixing the benchmark environment, add
+`--reevaluate` to `STAGE=evaluate`. The rerun writes
+`execution_results_reevaluated.json` and `summary_reevaluated.json` beside the
+original results. Include `--diagnostic-paths` if the original run used it.
+
 ### Generate with diagnostic paths
 
 Pass `--diagnostic-paths` to use the bundled
@@ -98,22 +103,25 @@ template and Hermes tool parser support the pipeline's streamed retrieval calls.
 [vLLM attention backends](https://docs.vllm.ai/en/stable/design/attention_backends/)
 [vLLM Qwen tool calling](https://docs.vllm.ai/en/stable/features/tool_calling/#qwen-models)
 
-From the iCoRe root on the GPU server, activate the `icore` environment and run
-the whole pipeline in one terminal. Set `ICORE_VLLM_BIN` to the executable in
-your existing distillation venv. The launcher also checks `PATH` and looks for
-`.venv/bin/vllm` and `venv/bin/vllm` under `research/distillation/` and
-`research/self-distillation/`.
+From the iCoRe root on the GPU server, select the iCoRe Python with
+`ICORE_PYTHON` and the server executable with `ICORE_VLLM_BIN`. When
+`ICORE_PYTHON` is unset, the launcher uses `PYTHON` if set, then looks for
+the Conda environment named `icore`, then uses Python on `PATH`. For vLLM
+it also checks `PATH` and looks for `.venv/bin/vllm` and `venv/bin/vllm`
+under `research/distillation/` and `research/self-distillation/`.
 
 ```bash
 conda activate icore
+export ICORE_PYTHON="$CONDA_PREFIX/bin/python"
 export REPO_ROOT_DIR="${REPO_ROOT_DIR:-$PWD/repos}"  # Use your prepared benchmark clones.
 # Use the path from your existing distillation venv when it is outside PATH.
 # export ICORE_VLLM_BIN=/path/to/vllm-env/bin/vllm
 REPO=pytest-dev/pytest bash scripts/launchers/qwen_vllm.sh all 14B --diagnostic-paths
 ```
 
-`all` starts a vLLM process on loopback, waits for the selected model to load,
-and runs the existing retrieval and BRT launcher. The launcher stops its own
+`all` checks the selected iCoRe interpreter and its dependencies before starting
+vLLM. Once the model loads on loopback, it runs retrieval and BRT generation
+with that same interpreter. The launcher stops its own
 vLLM process when the pipeline ends. It prints the server log path at startup.
 Use `32B` for the larger model or `REPO=pylint-dev/pylint` for Pylint. If the
 first weight download needs more than 30 minutes, set

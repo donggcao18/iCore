@@ -114,18 +114,24 @@ def run_module(module, *args, env=None):
     subprocess.run(command, cwd=ROOT, env=env, check=True)
 
 
+def pipeline_dependency_error():
+    required = ('openai', 'datasets', 'git', 'jedi', 'pyan', 'rank_bm25',
+                'zss', 'nltk', 'pandas', 'numpy', 'tqdm', 'astor', 'Levenshtein', 'docutils')
+    missing = [name for name in required if importlib.util.find_spec(name) is None]
+    if missing:
+        return ('Missing pipeline dependencies: ' + ', '.join(missing)
+                + f'. Python: {sys.executable}. Install requirements.txt in your icore environment.')
+    return None
+
+
 def preflight(rows, model):
     errors = []
     if model not in API_KEY or model not in BASE_URL:
         errors.append(f'Model {model!r} needs API_KEY and BASE_URL entries in scripts/config.py.')
     elif not API_KEY.get(model):
         errors.append(f'API key for {model!r} is not set. Export the environment variable used in scripts/config.py.')
-    required = ('openai', 'datasets', 'git', 'jedi', 'pyan', 'rank_bm25',
-                'zss', 'nltk', 'pandas', 'numpy', 'tqdm', 'astor', 'Levenshtein', 'docutils')
-    missing = [name for name in required if importlib.util.find_spec(name) is None]
-    if missing:
-        errors.append('Missing pipeline dependencies: ' + ', '.join(missing)
-                      + '. Install requirements.txt in your icore environment.')
+    if dependency_error := pipeline_dependency_error():
+        errors.append(dependency_error)
     for repo in sorted({row['repo'] for row in rows}):
         clone = Path(REPO_ROOT_DIR).expanduser().resolve() / repo.split('/')[-1]
         if not (clone / '.git').exists():

@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -15,6 +16,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from scripts import run_brt as brt
+from scripts.utils import swe_util
 from scripts.generator.diagnostic_paths import DEFAULT_PATHS, INSTRUCTIONS, diagnostics_for_row, load_diagnostic_paths
 from scripts.utils.benchmark_data import load_selected_csv
 from scripts.generator.make_prompt_util import get_retrieval_docs, get_related_test
@@ -131,6 +133,21 @@ class BrtWorkflowTests(unittest.TestCase):
             brt.main(self.args + ['--stage', 'evaluate'])
         self.assertEqual(len(self.commands), 2)
         self.assertTrue(all(module.endswith('postprocess_swe') for module, _, _ in self.commands))
+
+    def test_reevaluate_preserves_original_results_and_uses_saved_candidates(self):
+        with patch.object(brt, 'preflight'), patch.object(brt, 'run_module', side_effect=self.run_module):
+            brt.main(self.args)
+            self.commands.clear()
+            brt.main(self.args + ['--stage', 'evaluate', '--reevaluate'])
+        self.assertEqual(len(self.commands), 2)
+        for row, (module, args, _) in zip(self.rows, self.commands):
+            self.assertTrue(module.endswith('postprocess_swe'))
+            result = Path(args[args.index('--result_file') + 1])
+            self.assertEqual(result.name, 'execution_results_reevaluated.json')
+            root = brt.artifact_paths(self.output, 'swt-verified', MODEL, row['repo']).category('brt') / 'i3_s1'
+            self.assertEqual(result.parent, root)
+            self.assertEqual(result.read_bytes(), (root / 'execution_results.json').read_bytes())
+            self.assertTrue((root / 'summary_reevaluated.json').is_file())
 
     def test_diagnostic_run_isolates_artifacts_and_checks_the_revision(self):
         instance = 'pylint-dev__pylint-7277'
@@ -359,10 +376,13 @@ class EvaluationTests(unittest.TestCase):
                     self.assertNotIn('{{relevant_docs}}', content)
 
     def test_pytest_exit_status_and_real_execution_are_required(self):
+        python = '/conda/benchmark env/bin/python'
         namespace = {'re': re, 'os': os, 'remove_ansi_escape_sequences': lambda value: value,
-                     'swe_util': SimpleNamespace(swe_test_cmd=lambda *args: 'pytest test.py'),
+                     'Path': Path, 'shlex': shlex,
+                     'swe_util': SimpleNamespace(swe_test_cmd=swe_util.swe_test_cmd,
+                                                  get_conda_python=Mock(return_value=python)),
                      'sp': SimpleNamespace(run=Mock())}
-        load_functions(ROOT / 'scripts/libro/postprocess_swe.py', ['run_test'], namespace)
+        load_functions(ROOT / 'scripts/libro/postprocess_swe.py', ['run_test', 'benchmark_shell'], namespace)
         cases = [
             (0, '1 passed in 0.1s', 0),
             (1, 'FAILED tests/test_bug.py::test_bug\n1 failed in 0.1s', 0),
@@ -380,6 +400,9 @@ class EvaluationTests(unittest.TestCase):
                     with patch.dict(os.environ, {'ICORE_TEST_TIMEOUT': '120'}):
                         status, _, _ = namespace['run_test'](f'/repos/{project}/', 'tests/test_bug.py::test_bug', 'env__1')
                     self.assertEqual(status, expected)
+                    command = namespace['sp'].run.call_args.args[0]
+                    self.assertIn(f'{shlex.quote(python)} -m pytest ', command)
+                    self.assertIn('unset PYTHONHOME PYTHONPATH', command)
                     self.assertEqual(namespace['sp'].run.call_args.kwargs['timeout'], 120)
 
     def test_only_test_failure_to_pass_is_success(self):

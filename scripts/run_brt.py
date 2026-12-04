@@ -42,7 +42,7 @@ def check_code_context(code_path, rows):
     return no_code
 
 
-def summarize(result_file, rows, samples, no_code=(), excluded=()):
+def summarize(result_file, rows, samples, no_code=(), excluded=(), *, summary_name='summary.json'):
     results = json.loads(result_file.read_text(encoding='utf-8'))
     successes = reproduced = 0
     for row in rows:
@@ -67,7 +67,7 @@ def summarize(result_file, rows, samples, no_code=(), excluded=()):
         'no_code_instance_ids': list(no_code),
         'excluded_instance_ids': list(excluded),
     }
-    result_file.with_name('summary.json').write_text(json.dumps(summary, indent=2) + '\n', encoding='utf-8')
+    result_file.with_name(summary_name).write_text(json.dumps(summary, indent=2) + '\n', encoding='utf-8')
     print(f'{successes}/{summary["candidates"]} fail-to-pass candidates; '
           f'{reproduced}/{len(rows)} instances reproduced. Results: {result_file}')
     return summary
@@ -89,12 +89,16 @@ def main(argv=None):
                         help='Use revision-matched E2R guidance. With no path, use the bundled Verified routes.')
     parser.add_argument('--temperature', type=float, default=0.7)
     parser.add_argument('--stage', choices=('all', 'generate', 'evaluate'), default='all')
+    parser.add_argument('--reevaluate', action='store_true',
+                        help='Evaluate existing candidates in separate result and summary files.')
     parser.add_argument('--provider')
     parser.add_argument('--max-tokens', type=positive_int)
     parser.add_argument('--timeout', type=positive_int, default=180, help='LLM request timeout in seconds.')
     parser.add_argument('--test-timeout', type=positive_int, default=60, help='Timeout for each buggy/fixed test run.')
     parser.add_argument('--preflight-only', action='store_true')
     args = parser.parse_args(argv)
+    if args.reevaluate and args.stage != 'evaluate':
+        parser.error('--reevaluate requires --stage evaluate')
     if not 0 <= args.temperature <= 2:
         parser.error('--temperature must be between 0 and 2')
     benchmark = BENCHMARKS[args.benchmark]
@@ -160,14 +164,16 @@ def main(argv=None):
     if args.preflight_only:
         print('BRT preflight passed; no generation or evaluation was run.')
         return
+    evaluation_suffix = '_reevaluated' if args.reevaluate else ''
+    summary_name = f'summary{evaluation_suffix}.json'
     for paths, rows, tests, root, manifest, no_code, excluded in plans:
         root.mkdir(parents=True, exist_ok=True)
         (root / 'run_config.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
+        results = root / f'execution_results{evaluation_suffix}.json'
         if not rows:
-            results = root / 'execution_results.json'
             if not results.exists():
                 results.write_text('{}\n', encoding='utf-8')
-            summarize(results, rows, args.samples, no_code, excluded)
+            summarize(results, rows, args.samples, no_code, excluded, summary_name=summary_name)
             continue
         selected_csv, env = prepare_selection(root / 'selections', rows)
         for name, value in (('ICORE_LLM_PROVIDER', args.provider), ('ICORE_LLM_MAX_TOKENS', args.max_tokens),
@@ -176,7 +182,6 @@ def main(argv=None):
             if value is not None:
                 env[name] = str(value)
         generated = root / 'generated_tests'
-        results = root / 'execution_results.json'
         if args.stage in ('all', 'generate'):
             diagnostic_args = ('--diagnostic-paths', diagnostic_path) if diagnostic_path else ()
             run_module('scripts.generator.llm_query',
@@ -195,7 +200,7 @@ def main(argv=None):
                        '--dataset_csv', selected_csv, '--gen_test_dir', generated,
                        '--model', args.model, '--exp_name', 'brt', '--samples', args.samples,
                        '--injection_path', tests, '--result_file', results, env=env)
-            summarize(results, rows, args.samples, no_code, excluded)
+            summarize(results, rows, args.samples, no_code, excluded, summary_name=summary_name)
         print(f'{paths.repo}: BRT {args.stage} complete. Outputs: {root}', flush=True)
 
 

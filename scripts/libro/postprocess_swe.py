@@ -8,9 +8,11 @@ from scripts.utils.git_utils import get_diff, git_reset_hash, git_reset, git_cle
 import os
 import re
 import glob
+import shlex
 import subprocess as sp
 import argparse
 from scripts.utils import swe_util
+from scripts.env_setup.constants import MAP_VERSION_TO_INSTALL_PYTEST
 from scripts.utils.benchmark_data import load_selected_csv
 from pathlib import Path
 
@@ -42,12 +44,25 @@ def remove_ansi_escape_sequences(text):
     return ansi_escape.sub('', text)
 
 
+def benchmark_shell(python):
+    python_dir = Path(python).parent
+    prefix = python_dir if os.name == 'nt' else python_dir.parent
+    conda = shlex.quote(os.environ.get('CONDA_EXE') or 'conda')
+    return (f'eval "$({conda} shell.bash hook)" && conda activate {shlex.quote(str(prefix))} && '
+            f'export PATH={shlex.quote(str(python_dir))}:"$PATH" PYTHONNOUSERSITE=1 && '
+            'unset PYTHONHOME PYTHONPATH && hash -r')
+
+
 def run_test(repo_dir_path, test_name, env_name):
     '''Returns failing test number.'''
-    proj = repo_dir_path.split('/')[-2]
+    repo = Path(repo_dir_path)
+    proj = repo.name
     version = env_name.split('__')[-1]
     status = 0
-    conda_cmd = f'eval "$(conda shell.bash hook)" && conda activate {env_name} && export PYTHONPATH={repo_dir_path}:$PYTHONPATH && ' + swe_util.swe_test_cmd(proj, version, test_name)
+    python = swe_util.get_conda_python(env_name)
+    import_path = os.pathsep.join((str(repo / 'src'), str(repo))) if proj == 'pytest' else str(repo)
+    test_cmd = swe_util.swe_test_cmd(proj, version, test_name, python=python)
+    conda_cmd = f'{benchmark_shell(python)} && export PYTHONPATH={shlex.quote(import_path)} && {test_cmd}'
     test_process = sp.run(conda_cmd, shell=True, executable='bash',
                           capture_output=True, cwd=repo_dir_path,
                           timeout=float(os.getenv('ICORE_TEST_TIMEOUT', '60')))
@@ -207,11 +222,20 @@ def setup_environment(proj, repo_dir_path, env_name):
     if setup_cmd is None:
         return
     
-    cmd = f'eval "$(conda shell.bash hook)" && conda activate {env_name} && {setup_cmd}'
+    python = swe_util.get_conda_python(env_name)
+    if proj == 'pytest-dev/pytest':
+        expected = MAP_VERSION_TO_INSTALL_PYTEST[version]['python']
+        actual = sp.check_output([python, '-I', '-c', 'import sys; print("%d.%d" % sys.version_info[:2])'],
+                                 text=True, timeout=15).strip()
+        if actual != expected:
+            raise ValueError(f'{env_name} uses Python {actual} at {python}. '
+                             f'This pytest benchmark requires Python {expected}.')
+    cmd = f'{benchmark_shell(python)} && {setup_cmd}'
 
     process = sp.run(cmd, shell=True, executable='bash', capture_output=True, cwd=repo_dir_path)
     if process.returncode != 0 and 'Successfully installed' not in process.stdout.decode():
-        raise ValueError(f'Error setting up environment for {proj}. \n{process.stdout.decode()}\n{cmd}')
+        raise ValueError(f'Error setting up environment for {proj} with {python}.\n'
+                         f'{process.stdout.decode()}\n{process.stderr.decode()}')
 
 def twover_run_experiment(bug_report, example_tests, injection):
     """

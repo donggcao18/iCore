@@ -10,10 +10,11 @@ import secrets
 import signal
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 
-from scripts.run_retrieval import ROOT, artifact_paths
+from scripts.run_retrieval import ROOT, artifact_paths, pipeline_dependency_error
 
 
 LOOPBACK = '127.0.0.1'
@@ -64,6 +65,9 @@ def wait_for_model(server, model, port, key, timeout):
 
 
 def run_local(size, pipeline_args):
+    if dependency_error := pipeline_dependency_error():
+        raise RuntimeError(f'{dependency_error} Set ICORE_PYTHON to the Python in that environment.')
+    print(f'iCoRe Python: {sys.executable}', flush=True)
     model = f'Qwen/Qwen2.5-Coder-{size}-Instruct'
     port = int(os.getenv('ICORE_VLLM_PORT') or '8123')
     timeout = int(os.getenv('ICORE_VLLM_STARTUP_TIMEOUT') or '1800')
@@ -97,7 +101,8 @@ def run_local(size, pipeline_args):
         except (OSError, RuntimeError, ValueError) as exc:
             raise RuntimeError(f'{exc} See {log.name}') from exc
         print(f'{model} is ready. Starting iCoRe.', flush=True)
-        pipeline = subprocess.Popen(['bash', str(LAUNCHER), 'run', size, *pipeline_args], **process_options)
+        pipeline_options = dict(process_options, env=dict(env, ICORE_PYTHON=sys.executable))
+        pipeline = subprocess.Popen(['bash', str(LAUNCHER), 'run', size, *pipeline_args], **pipeline_options)
         try:
             status = pipeline.wait()
             return 128 - status if status < 0 else status
