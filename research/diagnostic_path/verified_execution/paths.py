@@ -3,6 +3,15 @@
 import json
 
 
+def invocation_chain(calls, call):
+    """Find the closest test or fixture anchor for one invocation."""
+    chain = [call]
+    while (not chain[-1]["test_entry"] and not chain[-1]["fixture_entry"]
+           and chain[-1]["parent"] is not None):
+        chain.append(calls[chain[-1]["parent"]])
+    return list(reversed(chain))
+
+
 def observed_paths(trace, targets):
     calls = {}
     routes = {}
@@ -17,11 +26,7 @@ def observed_paths(trace, targets):
             if (call["file"], call["line"]) not in keys:
                 continue
             hits += 1
-            chain = [call]
-            while (not chain[-1]["test_entry"] and not chain[-1]["fixture_entry"]
-                   and chain[-1]["parent"] is not None):
-                chain.append(calls[chain[-1]["parent"]])
-            chain.reverse()
+            chain = invocation_chain(calls, call)
             anchor = ("test" if chain[0]["test_entry"] else
                       "fixture" if chain[0]["fixture_entry"] else "phase")
             frames = [

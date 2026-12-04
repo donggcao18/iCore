@@ -5,7 +5,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import signal
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -78,27 +77,10 @@ def run_test(args, tree, selector, project, destination, trace=None):
     if trace is not None:
         env["VERIFIED_TRACE"] = str(trace)
     command = [str(args.python), "-c", BOOTSTRAP, "--tb=short", *args.pytest_arg, selector]
-    group = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt"
-             else {"start_new_session": True})
-    with (destination / "stdout.txt").open("wb") as stdout, (
-        destination / "stderr.txt"
-    ).open("wb") as stderr:
-        with subprocess.Popen(command, cwd=tree, env=env, stdout=stdout, stderr=stderr,
-                              **group) as process:
-            try:
-                code = process.wait(timeout=args.timeout)
-            except subprocess.TimeoutExpired:
-                if os.name == "nt":
-                    subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"],
-                                   capture_output=True)
-                else:
-                    try:
-                        os.killpg(process.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-                if process.poll() is None:
-                    process.kill()
-                return dict(status="timeout", collected=[])
+    code, timed_out = execution.run_logged(command, cwd=tree, env=env,
+                                           artifacts=destination, timeout=args.timeout)
+    if timed_out:
+        return dict(status="timeout", collected=[])
     if not report_file.exists():
         return dict(status="runner_error", collected=[], returncode=code)
     report = json.loads(report_file.read_text(encoding="utf-8"))

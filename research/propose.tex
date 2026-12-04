@@ -1,0 +1,105 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{booktabs,tabularx,array}
+\usepackage{xcolor,tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{navy}{HTML}{20456B}
+\definecolor{teal}{HTML}{176B58}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+\setlength{\emergencystretch}{2em}
+\renewcommand{\arraystretch}{1.22}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\tikzset{
+  stage/.style={draw=navy!55,fill=navy!4,rounded corners=3pt,align=center,
+    text width=3.34cm,minimum height=13mm,inner xsep=3pt,font=\small},
+  result/.style={stage,draw=teal,fill=teal!7},
+  flow/.style={-{Latex[length=2mm]},semithick,draw=navy!75}
+}
+
+\begin{document}
+\begin{center}
+{\LARGE\bfseries DiagExplore\par}
+\vspace{3pt}
+{\large Learning Diagnostic Context from Test Execution Traces}
+\end{center}
+
+\textbf{Research question.} Can an agent learn to exercise a bug scenario missed by historical tests and gather runtime evidence that explains the failure? DiagExplore trains one agent on both decisions. It rewards test construction that reaches the reported trigger and probes that resolve competing explanations.
+
+IssueExec shows the value of tracing historical tests for localization. In its filtered Python study, the full suites covered 66.70\% of reference edit functions on average \cite[Sec.~3]{issueexec}. iCoRe uses generated sketches to refine the retrieval of existing tests \cite[Sec.~3.2]{icore}. DiagExplore uses a sketch to retrieve reusable test components and production entry points, then constructs a runnable test for the reported scenario. SWE-Doctor and XAgent already diagnose or localize bugs from generated executions \cite{swedoctor,xagent}. Our claim rests on whether execution-verified training signals improve the agent's choices about \emph{how to reach} the behavior and \emph{what to measure} once it gets there.
+
+\section{From issue to diagnostic context}
+
+\begin{center}
+\begin{tikzpicture}[node distance=5mm]
+\node[stage] (sketch) {\textbf{Sketch the test}\\Setup, action,\\expected result};
+\node[stage,right=of sketch] (bind) {\textbf{Build the test}\\Resolve fixtures\\and entry point};
+\node[stage,right=of bind] (trace) {\textbf{Trace the run}\\Record actual\\invocations};
+\node[result,right=of trace] (probe) {\textbf{Probe the run}\\Link evidence\\to the symptom};
+\draw[flow] (sketch)--(bind);
+\draw[flow] (bind)--(trace);
+\draw[flow] (trace)--(probe);
+\end{tikzpicture}
+\end{center}
+
+\textbf{Build from the sketch.} Draft the setup, input, operation, and expected observation from the issue. Leave unknown symbols as placeholders. Search the buggy checkout with the issue and sketch to resolve imports, fixtures, and entry points. Reuse a historical test when it exercises the scenario. Otherwise compose or adapt a test using the recovered components.
+
+\textbf{Run and investigate.} Execute the test on the pinned buggy checkout with production code held fixed. Follow the recorded invocation chain from the test or fixture. Revisit the input or setup when the run misses the trigger. When the route leaves competing explanations open, probe a branch, value, or state transition. The call trace establishes reachability. Linking an operation to the symptom requires an observation of its effect and evidence that the test observed that effect.
+
+\textbf{Return the diagnostic context.} Record setup, entry and call route, trigger, candidate origin and propagation, and observed versus expected behavior. Attach source locations and evidence IDs to supported links and mark unresolved links. The output can cover several functions and includes ranked locations and a reproducer when available. The agent sees the issue, buggy checkout, and its tests. Developer tests and the fix stay with the offline evaluator.
+
+\section{Execution-verified preference training}
+
+SEAlign trains preferences at shared-history decision points, and Critical Step Optimization verifies alternatives by their effect on final task success \cite{sealign,cso}. DiagExplore checks the local result of each decision. After supervised fine-tuning on replayable investigations, collect the agent's own successful and unsuccessful runs. Save the visible history, workspace, and remaining budget at nominated checkpoints and audit a sample of unmarked ones. Replay plausible alternatives from the same checkpoint with a shared continuation policy and matched budgets.
+
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}L{3.25cm}YY@{}}
+\toprule
+\textbf{Decision} & \textbf{What we compare} & \textbf{What earns preference}\\
+\midrule
+Reach the trigger & Alternative sketches, queries, or fixture bindings with the same test builder. & The resulting test reaches the verified issue condition while a viable alternative misses it.\\
+Resolve a diagnosis & Alternative probes or investigation actions for an open question. & The action obtains evidence that supports or eliminates an explanation while a viable alternative leaves the question open.\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Train with direct preference optimization (DPO) on verified pairs. Track ties, inconclusive runs, and reachability. Replay the same test on buggy and fixed revisions to verify failure at the intended check and a pass after the fix \cite{swtbench}. For same-symptom pairs, record what each explanation predicts before replaying the probe on both variants. At evaluation, the agent chooses when to probe.
+
+\textbf{Pylint example.} The \#7277 replay showed that the selected \texttt{modify\_sys\_path} invocation removed a valid entry on the buggy revision and preserved it on the fixed revision. The final assertion read the resulting list. Rerunning that assertion confirms the symptom. Measuring membership around the invocation locates the loss within that call. A second buggy variant with downstream loss would test whether the agent can choose and interpret this probe when both variants fail the final assertion. Only the original buggy and fixed replays have been run.
+
+\section{Evaluation}
+
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}L{3.25cm}YY@{}}
+\toprule
+\textbf{Question} & \textbf{Controlled comparison} & \textbf{Measure}\\
+\midrule
+Does the sketch recover coverage? & Historical tests alone, issue-only retrieval with test construction, and issue-plus-sketch retrieval with the same builder. & Trigger reach and issue-aligned fail-to-pass. Report function reach separately.\\
+Does local feedback improve diagnosis? & Full-trajectory DPO, step-level DPO scored by final outcomes, and step-level DPO scored by verified local evidence. & Evidence-backed diagnosis within budget, time to the first resolving observation, and localization Recall@5.\\
+Does the context transfer? & Give a frozen generator the same route with calls alone, calls and facts, or the same facts with verified links. & Issue-aligned fail-to-pass under a different fixture or entry, with evidence of the same mechanism.\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Match model and tool budgets. Give the two test-construction arms the same planning inputs and vary the search query. Report retrieval misses and historical trigger gaps, with incomplete coverage marked unknown. Compare training signals using the same rollout pool, and compare diagnostic policies on the same runnable test and initial trace. Test probe timing against a fixed schedule at the same budget. For transfer, hide the second reference test and report results for reference-derived and agent-acquired context.
+
+\textbf{Pilot and next experiment.} Six Pylint reference tests passed on the fixed revisions, yielding 54 complete parent chains across 57 recorded routes. Next, compare retrieval on Python issues with audited historical coverage and count stable action preferences before training. Evaluate on held-out repositories and review a sample of diagnostic claims blind.
+
+{\small\raggedright
+\begin{thebibliography}{99}
+\setlength{\itemsep}{1pt}
+\bibitem{issueexec} Liu et al. \emph{IssueExec: A Test-Driven Approach for Localizing Software Engineering Issues}. ISSTA, 2026. \href{https://doi.org/10.1145/3832290}{DOI}.
+\bibitem{icore} \emph{iCoRe: An Iterative Correlation-Aware Retriever for Bug Reproduction Test Generation}. \href{https://arxiv.org/abs/2604.19224}{arXiv:2604.19224}.
+\bibitem{swedoctor} \emph{SWE-Doctor: Guiding Software Engineering Agents with Runtime Diagnosis from Multi-Faceted Bug Reproduction Tests}. \href{https://arxiv.org/abs/2607.00990}{arXiv:2607.00990}.
+\bibitem{xagent} Huynh et al. \emph{XAgent: eXecution-guided Agentic AI for Effective Localization and Resolution of GitHub Issues}. \href{https://arxiv.org/abs/2609.09769v1}{arXiv:2609.09769v1}.
+\bibitem{sealign} Zhang et al. \emph{SEAlign: Alignment Training for Software Engineering Agent}. ICSE, 2026. \href{https://arxiv.org/abs/2503.18455}{arXiv:2503.18455}.
+\bibitem{cso} Li et al. \emph{Verified Critical Step Optimization for LLM Agents}. Findings of ACL, 2026. \href{https://aclanthology.org/2026.findings-acl.1974/}{ACL Anthology}.
+\bibitem{swtbench} M\"undler et al. \emph{SWT-Bench: Testing and Validating Real-World Bug-Fixes with Code Agents}. NeurIPS, 2024. \href{https://arxiv.org/abs/2406.12952v3}{arXiv:2406.12952v3}.
+\end{thebibliography}
+}
+\end{document}

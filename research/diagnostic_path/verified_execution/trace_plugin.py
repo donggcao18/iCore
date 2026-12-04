@@ -39,18 +39,24 @@ class Recorder:
             return
         caller = frame.f_back
         ancestor = caller
+        gap = 0
         while ancestor is not None and id(ancestor) not in self.active:
+            gap += 1
             ancestor = ancestor.f_back
         self.count += 1
         self.active[id(frame)] = self.count
         record = dict(
             id=self.count, parent=self.active[id(ancestor)] if ancestor else None,
             direct_parent=ancestor is not None and ancestor is caller,
+            unrecorded_frames=gap,
             file=path, function=getattr(code, "co_qualname", code.co_name),
             line=code.co_firstlineno, caller_line=ancestor.f_lineno if ancestor else None,
             phase=self.phase, selector=self.selector, test_entry=code is self.entry,
             fixture_entry=code in self.fixtures,
         )
+        self.record_call(frame, record)
+
+    def record_call(self, frame, record):
         self.stream.write(json.dumps(record) + "\n")
 
     def trace(self, item, phase):

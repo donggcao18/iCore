@@ -19,6 +19,36 @@ def git(repo, *args, input=None):
     return result.stdout
 
 
+def run_logged(command, *, cwd, env, artifacts, timeout, log_name=""):
+    """Run a subprocess group and keep its output, including on timeout."""
+    artifacts = Path(artifacts)
+    artifacts.mkdir(parents=True, exist_ok=True)
+    group = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt"
+             else {"start_new_session": True})
+    with (artifacts / f"{log_name}stdout.txt").open("wb") as stdout, (
+        artifacts / f"{log_name}stderr.txt"
+    ).open("wb") as stderr:
+        with subprocess.Popen(command, cwd=cwd, env=env, stdout=stdout, stderr=stderr,
+                              **group) as process:
+            try:
+                return process.wait(timeout=timeout), False
+            except subprocess.TimeoutExpired:
+                if os.name == "nt":
+                    try:
+                        subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                                       capture_output=True, timeout=10)
+                    except (OSError, subprocess.TimeoutExpired):
+                        pass
+                else:
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                if process.poll() is None:
+                    process.kill()
+                return process.wait(), True
+
+
 @contextmanager
 def snapshot(repo, commit, parent=None):
     """Export an immutable commit without a worktree or destructive Git calls."""

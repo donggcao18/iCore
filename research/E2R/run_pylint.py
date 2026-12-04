@@ -27,13 +27,15 @@ ENDPOINTS = ROOT / "research/diagnostic_path/pylint_known_endpoints_inputs.jsonl
 
 
 @contextmanager
-def snapshot(source: Path, commit: str):
+def snapshot(source: Path, commit: str, *, local_only: bool = False):
     """Check out a base tree through a disposable Git index."""
     with tempfile.TemporaryDirectory(prefix="e2r-", dir=REPOS) as directory:
         temp = Path(directory)
         tree = temp / "repo"
         tree.mkdir()
         env = {**os.environ, "GIT_INDEX_FILE": str(temp / "index")}
+        if local_only:
+            env["GIT_NO_LAZY_FETCH"] = "1"
         command = [
             "git", "-c", f"safe.directory={source.resolve().as_posix()}",
             "-c", "core.autocrlf=false", "-C", str(source),
