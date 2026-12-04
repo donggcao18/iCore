@@ -85,7 +85,7 @@ def main(argv=None):
     parser.add_argument('--iterations', type=positive_int, default=3,
                         help='Completed retrieval refinements; use related_tests_(iterations+1).json.')
     parser.add_argument('--samples', type=positive_int, default=1)
-    parser.add_argument('--diagnostic-paths', type=Path, nargs='?', const=DEFAULT_PATHS,
+    parser.add_argument('--diagnostic-paths', '--diagnostic-path', type=Path, nargs='?', const=DEFAULT_PATHS,
                         help='Use revision-matched E2R guidance. With no path, use the bundled Verified routes.')
     parser.add_argument('--temperature', type=float, default=0.7)
     parser.add_argument('--stage', choices=('all', 'generate', 'evaluate'), default='all')

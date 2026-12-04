@@ -99,12 +99,15 @@ template and Hermes tool parser support the pipeline's streamed retrieval calls.
 [vLLM Qwen tool calling](https://docs.vllm.ai/en/stable/features/tool_calling/#qwen-models)
 
 From the iCoRe root on the GPU server, activate the `icore` environment and run
-the whole pipeline in one terminal:
+the whole pipeline in one terminal. Set `ICORE_VLLM_BIN` to the executable in
+your existing distillation venv. The launcher also checks `PATH` and looks for
+`.venv/bin/vllm` and `venv/bin/vllm` under `research/distillation/` and
+`research/self-distillation/`.
 
 ```bash
 conda activate icore
 export REPO_ROOT_DIR="${REPO_ROOT_DIR:-$PWD/repos}"  # Use your prepared benchmark clones.
-# Set this if vllm is installed in a separate environment and is outside PATH.
+# Use the path from your existing distillation venv when it is outside PATH.
 # export ICORE_VLLM_BIN=/path/to/vllm-env/bin/vllm
 REPO=pytest-dev/pytest bash scripts/launchers/qwen_vllm.sh all 14B --diagnostic-paths
 ```
