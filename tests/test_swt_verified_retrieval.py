@@ -6,6 +6,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import tempfile
 from types import SimpleNamespace
@@ -13,8 +14,10 @@ import unittest
 from unittest.mock import patch
 
 from scripts import run_retrieval as pipeline
+from scripts.config import LITELLM_MODELS, VLLM_MODELS
 from scripts.utils.benchmark_data import load_selected_csv
 from scripts.generator.make_prompt_util import get_retrieval_docs
+from scripts.retrieval_formats import valid_keywords
 
 TEST_MODEL = 'vendor/model-a'
 TEST_REPOS = ('pylint-dev/pylint', 'pytest-dev/pytest')
@@ -174,15 +177,37 @@ class RetrievalPipelineTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'Missing or invalid keywords'):
             pipeline.check_json(path, self.rows[:1], 'keywords')
 
-    def test_no_code_hit_instance_reaches_test_refinement_without_being_dropped(self):
+    def test_empty_keyword_result_is_valid_but_incomplete_replies_are_not(self):
+        parse = load_function(pipeline.ROOT / 'scripts/code_retrieval/extract_keywords.py', 'parse_keywords', {
+            'ast': ast, 're': re, 'valid_keywords': valid_keywords,
+        })
+        self.assertEqual(parse('```python\n[]\n```'), [])
+        self.assertEqual(parse('Keywords: ["file#name", "Class.method"]'), ['file#name', 'Class.method'])
+        for response in ('no reply', '["truncated"', '[42]', '[" "]'):
+            with self.subTest(response=response), self.assertRaises((ValueError, SyntaxError)):
+                parse(response)
+        path = self.root / 'keywords.json'
+        path.write_text(json.dumps({self.rows[0]['instance_id']: []}))
+        pipeline.check_json(path, self.rows[:1], 'keywords')
+
+    def test_empty_keywords_instance_reaches_initial_test_retrieval_and_reranking(self):
         self.commands = []
         ident = self.rows[0]['instance_id']
-        misses = {'min-similarity-lines': None, 'R0801': None}
+        reference = {'file': 'tests/test_bug.py', 'name': 'test_example', 'code_content': 'def test_example(): pass'}
         def stage(module, *args, env=None):
             self.fake_stage(module, *args, env=env)
-            if module.endswith('code_retrieval.retrieval'):
+            if module.endswith('extract_keywords'):
+                path = Path(args[args.index('--keywords_path') + 1])
+                path.write_text(json.dumps({ident: []}))
+            elif module.endswith('code_retrieval.retrieval'):
                 path = Path(args[args.index('--save_path') + 1])
-                path.write_text(json.dumps({ident: misses}))
+                path.write_text(json.dumps({ident: {}}))
+            elif module.endswith('retrieve_test'):
+                keywords = Path(args[args.index('--keywords_path') + 1])
+                self.assertEqual(json.loads(keywords.read_text())[ident], [])
+            elif module.endswith('rerank'):
+                path = Path(args[args.index('--output_related_tests_path') + 1])
+                path.write_text(json.dumps({ident: [reference]}))
         output = self.root / 'outputs'
         with patch.object(pipeline, 'ROOT', self.root), patch.object(pipeline, 'preflight'), \
              patch.object(pipeline, 'run_module', side_effect=stage), redirect_stdout(io.StringIO()):
@@ -190,9 +215,9 @@ class RetrievalPipelineTests(unittest.TestCase):
                            '--dataset-csv', str(self.csv), '--output-root', str(output),
                            '--iterations', '1'])
         paths = pipeline.artifact_paths(output, 'swt-verified', TEST_MODEL, TEST_REPOS[0])
-        self.assertEqual(json.loads(paths.code.read_text())[ident], misses)
-        self.assertIn(ident, json.loads((paths.tests / 'related_tests_2.json').read_text()))
-        self.assertTrue(any(module.endswith('llm_query') for module, _, _ in self.commands))
+        self.assertEqual(json.loads(paths.code.read_text())[ident], {})
+        self.assertEqual(json.loads((paths.tests / 'related_tests_2.json').read_text())[ident], [reference])
+        self.assertTrue(any(module.endswith('initial_retrieval') for module, _, _ in self.commands))
 
     def test_preflight_only_does_not_run_any_stage_or_write_outputs(self):
         output = self.root / 'outputs'
@@ -250,6 +275,7 @@ class RetrievalPipelineTests(unittest.TestCase):
         client.with_options = lambda **kw: client
         completion = load_function(pipeline.ROOT / 'scripts/utils/llm_api.py', 'create_chat_completion', {
             'os': os,
+            'LITELLM_MODELS': LITELLM_MODELS, 'VLLM_MODELS': VLLM_MODELS,
             'request_watchdog': lambda *args: nullcontext(),
             'APIError': RuntimeError, 'CompletionResponseError': ValueError,
         })

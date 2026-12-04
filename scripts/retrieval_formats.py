@@ -7,6 +7,11 @@ CODE_FIELDS = (
 TEST_FIELDS = ("name", "file", "code_content")
 
 
+def valid_keywords(value):
+    """An empty list records that extraction found no usable keywords."""
+    return isinstance(value, list) and all(isinstance(word, str) and word.strip() for word in value)
+
+
 def split_code_documents(documents: dict) -> tuple[dict, dict]:
     """Separate original-format code objects from oracle-only annotations."""
     if not isinstance(documents, dict):

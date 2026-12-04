@@ -8,6 +8,8 @@ import re
 
 from tqdm import tqdm
 
+from scripts.config import VLLM_MODELS
+from scripts.retrieval_formats import valid_keywords
 from scripts.utils.llm_api import query_chat_llm
 import logging
 
@@ -29,6 +31,7 @@ Guidelines:
 ```python
 ['ClassName', 'ClassName.methodName', 'functionName', 'variableName']
 ```
+Return [] if the report has no usable code keywords.
 
 For example, if the bug report mentions a class `MyClass` and methods `function1` and `function2` inside it, the output should be:  
 ```python
@@ -41,6 +44,20 @@ For example, if the bug report mentions a class `MyClass` and methods `function1
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+
+def parse_keywords(response):
+    fenced = re.search(r'```(?:python|json)?\s*(.*?)```', response, flags=re.DOTALL | re.IGNORECASE)
+    if fenced:
+        response = fenced.group(1)
+    start, end = response.find('['), response.rfind(']')
+    if start < 0 or end < start:
+        raise ValueError('Expected a complete keyword list.')
+    keywords = ast.literal_eval(response[start:end + 1])
+    if not valid_keywords(keywords):
+        raise ValueError('Keyword list must contain only nonblank strings.')
+    return keywords
+
 
 def extract_keywords(bug_report, model):
     id = bug_report["instance_id"]
@@ -65,29 +82,27 @@ def extract_keywords(bug_report, model):
             }
         ]
 
-        keywords = query_chat_llm(prompt, model, temperature=0.0)
-        if not keywords:
-            raise ValueError('No model response; rerun to retry this instance.')
-        
-        logger.info(keywords)
-
-        if "```python" in keywords:
-            keywords = keywords.split("```python")[1].split("```")[0].strip()
-        elif "```" in keywords:
-            keywords = keywords.split("```")[1].strip()
-        else:
-            logger.info(f"{id} format error")
-            keywords = keywords.split("[")[1].split("]")[0]
-            keywords = f"[{keywords}]"
-            
-        # Remove comment parts
-        s_clean = re.sub(r"#.*", "", keywords)  # Remove # and the content following it
-        keywords = ast.literal_eval(s_clean)
+        # Local vLLM can otherwise generate until it exhausts the model context.
+        limit = 512 if model in VLLM_MODELS and not os.getenv('ICORE_LLM_MAX_TOKENS') else None
+        for attempt in range(2):
+            response = query_chat_llm(prompt, model, temperature=0.0, max_tokens=limit, raise_on_error=True)
+            if not response:
+                raise ValueError('No model response; rerun to retry this instance.')
+            logger.info('%s', response)
+            try:
+                keywords = parse_keywords(response)
+            except (ValueError, SyntaxError):
+                if attempt:
+                    raise
+                logger.warning('Invalid keyword list for %s. Retrying once.', id)
+                prompt[-1]['content'] += '\nReturn only a complete list of nonblank strings, or [] if none.'
+            else:
+                break
 
         logger.info(f"Extracted keywords: {keywords}")
     
-    except Exception as e:
-        logging.error(f"Error extracting keywords for {id}: {e}")
+    except Exception:
+        logger.exception('Error extracting keywords for %s', id)
         keywords = None
     finally:
         logger.removeHandler(file_handler)
@@ -133,7 +148,7 @@ if __name__ == "__main__":
                 continue
             if use_tdd and id not in tdd:
                 continue
-            if id in all_keywords and all_keywords[id] is not None:
+            if valid_keywords(all_keywords.get(id)):
                 continue
             keywords = extract_keywords(bug_report, model)
             all_keywords[bug_report["instance_id"]] = keywords

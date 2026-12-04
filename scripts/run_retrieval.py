@@ -20,6 +20,7 @@ from urllib.parse import quote
 
 from scripts.config import API_KEY, BASE_URL, REPO_ROOT_DIR
 from scripts.export_swt_verified import DATASET
+from scripts.retrieval_formats import valid_keywords
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_OUTPUT = ROOT / 'retrieval_results'
@@ -197,7 +198,7 @@ def check_json(path, rows, kind):
         key = row['instance_id']
         value = values.get(key)
         if kind == 'keywords':
-            valid = isinstance(value, list) and bool(value) and all(isinstance(x, str) for x in value)
+            valid = valid_keywords(value)
         elif kind == 'code':
             # Null keyword matches are valid retrieval misses. Preserve the
             # instance for evaluation; generators already omit these snippets.

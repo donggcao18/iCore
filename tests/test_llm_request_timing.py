@@ -118,6 +118,21 @@ class RequestTimingTests(unittest.TestCase):
             namespace['create_chat_completion'](client, model='deepseek/deepseek-r1-0528')
         self.assertEqual(request.call_args.kwargs['extra_body']['provider']['only'], ['example-provider'])
 
+    def test_chat_request_can_limit_output_and_propagate_the_deadline(self):
+        namespace = self.load_api()
+        model = namespace['VLLM_MODELS'][0]
+        client = namespace['OpenAI'].return_value
+        client.with_options.return_value = client
+        request = client.chat.completions.create
+        request.side_effect = watchdog.RequestDeadlineExceeded('exceeded 1500s')
+        with patch.dict(namespace['API_KEY'], {model: 'test-endpoint-key'}), \
+                patch.dict(os.environ, {}, clear=True):
+            with self.assertRaisesRegex(watchdog.RequestDeadlineExceeded, '1500s'):
+                namespace['query_chat_llm']([], model, max_tokens=512, raise_on_error=True)
+        self.assertEqual(request.call_count, 1)
+        self.assertEqual(request.call_args.kwargs['max_tokens'], 512)
+        client.close.assert_called_once()
+
 
 if __name__ == '__main__':
     unittest.main()

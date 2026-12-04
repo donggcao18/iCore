@@ -132,7 +132,7 @@ def create_chat_completion(client, **kwargs):
             time.sleep(delay)
 
 
-def query_chat_llm(prompt, model, temperature=0.7):
+def query_chat_llm(prompt, model, temperature=0.7, *, max_tokens=None, raise_on_error=False):
     if model not in API_KEY:
         raise ValueError(f'Unknown model {model}. Add its API key and base URL entries in scripts/config.py.')
     api_key = API_KEY.get(model, None)
@@ -154,6 +154,7 @@ def query_chat_llm(prompt, model, temperature=0.7):
         client = OpenAI(api_key=api_key, base_url=base_url, timeout=300)
         model_name = model
     try:
+        limits = {} if max_tokens is None else {'max_tokens': max_tokens}
         response = create_chat_completion(
             client,
             model=model_name,
@@ -161,10 +162,13 @@ def query_chat_llm(prompt, model, temperature=0.7):
             temperature=temperature,
             n=1,
             stream=False,
-            top_p=0.8
+            top_p=0.8,
+            **limits,
         )
         return validate_completion(response, model_name)
     except Exception as e:
+        if raise_on_error:
+            raise
         logging.exception('Chat completion failed for model %s (%s): %s', model_name, type(e).__name__, e)
         return None
     finally:

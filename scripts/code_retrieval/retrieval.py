@@ -137,14 +137,16 @@ if __name__ == '__main__':
             continue
         if id in retrieval_results:
             continue
+        keywords = all_keywords[id]
+        if keywords == []:
+            retrieval_results[id] = {}
+            continue
         proj = bug_report["repo"].split("/")[-1]
         repo_path = swe_util.repo_path(proj)
         initialize(bug_report)
 
         graph_path = os.path.join(graph_dir, f"{id}_graph.pkl")
         dg = load_graph(graph_path)
-        keywords = all_keywords[id]
-
         results = retrieve_keywords(dg, keywords, bug_report)
         filter_results = filter_retrieval_results(results)
         retrieval_results[id] = results
