@@ -9,13 +9,18 @@ ENV_NAME_TEMPLATE = 'setup_{name1}_{name2}__{version}'
 
 # OpenAI-compatible Gemini gateway. Keep the team key in the environment.
 LITELLM_MODELS = (
-    'team-chat',
-    'gemini-3.1-flash-lite',
     'gemini-3.5-flash-lite',
+    'gemini-3.5-flash',
+    'gemini-3.6-flash',
+    'gemini-3.7-flash',
     'gemini-3.8-flash',
+    'gemini-4-argon',
+    'gemini-4-carbon',
+    'gemini-4-hydrogen',
+    'gemini-4-neon',
 )
 LITELLM_BASE_URL = (os.getenv('LITELLM_BASE_URL')
-                    or 'https://ranges-isa-disabled-milton.trycloudflare.com/v1')
+                    or 'https://prediction-aye-rca-here.trycloudflare.com/v1')
 
 API_KEY = {
     **{model: os.getenv('LITELLM_API_KEY') for model in LITELLM_MODELS},

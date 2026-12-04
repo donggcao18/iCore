@@ -7,7 +7,7 @@ from email.utils import parsedate_to_datetime
 
 from openai import OpenAI, APIError, RateLimitError
 
-from scripts.config import API_KEY, BASE_URL
+from scripts.config import API_KEY, BASE_URL, LITELLM_MODELS
 from scripts.utils.request_watchdog import request_watchdog
 
 
@@ -62,7 +62,8 @@ def validate_completion(response, model):
 def create_chat_completion(client, **kwargs):
     """Retry transient API errors; buffer streams so failed chunks never escape."""
     provider = os.getenv('ICORE_LLM_PROVIDER')
-    if provider:
+    # The routing envelope is an OpenRouter extension.
+    if provider and kwargs.get('model') not in LITELLM_MODELS:
         body = dict(kwargs.get('extra_body') or {})
         body.setdefault('provider', {
             'only': [provider], 'allow_fallbacks': False,

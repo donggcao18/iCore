@@ -97,6 +97,26 @@ class RequestTimingTests(unittest.TestCase):
         self.assertIn('id=gen-test', output.getvalue())
         self.assertNotIn('private answer', output.getvalue())
 
+    def test_gemini_requests_preserve_the_model_and_use_gateway_routing(self):
+        namespace = self.load_api()
+        model = 'gemini-4-hydrogen'
+        response = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content='answer'))])
+        client = namespace['OpenAI'].return_value
+        client.with_options.return_value = client
+        request = client.chat.completions.create
+        request.return_value = response
+        with patch.dict(namespace['API_KEY'], {model: 'test-gateway-key'}), \
+                patch.dict(os.environ, {'ICORE_LLM_PROVIDER': 'example-provider'}, clear=True), \
+                redirect_stdout(io.StringIO()):
+            messages = [{'role': 'user', 'content': 'hello'}]
+            self.assertEqual(namespace['query_chat_llm'](messages, model), 'answer')
+            gemini_request = request.call_args.kwargs
+            namespace['create_chat_completion'](client, model='deepseek/deepseek-r1-0528')
+        self.assertEqual(namespace['OpenAI'].call_args.kwargs['base_url'], namespace['BASE_URL'][model])
+        self.assertEqual(gemini_request['model'], model)
+        self.assertNotIn('extra_body', gemini_request)
+        self.assertEqual(request.call_args.kwargs['extra_body']['provider']['only'], ['example-provider'])
+
 
 if __name__ == '__main__':
     unittest.main()

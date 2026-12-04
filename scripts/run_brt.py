@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import subprocess
 
+from scripts.generator.diagnostic_paths import DEFAULT_PATHS, INSTRUCTIONS, diagnostics_for_row, load_diagnostic_paths
 from scripts.run_retrieval import (
     ROOT, DEFAULT_OUTPUT, BENCHMARKS, BASE_URL, artifact_paths, benchmark_argument,
     check_json, model_argument, positive_int, preflight, prepare_selection,
@@ -84,6 +85,8 @@ def main(argv=None):
     parser.add_argument('--iterations', type=positive_int, default=3,
                         help='Completed retrieval refinements; use related_tests_(iterations+1).json.')
     parser.add_argument('--samples', type=positive_int, default=1)
+    parser.add_argument('--diagnostic-paths', type=Path, nargs='?', const=DEFAULT_PATHS,
+                        help='Use revision-matched E2R guidance. With no path, use the bundled Verified routes.')
     parser.add_argument('--temperature', type=float, default=0.7)
     parser.add_argument('--stage', choices=('all', 'generate', 'evaluate'), default='all')
     parser.add_argument('--provider')
@@ -103,6 +106,8 @@ def main(argv=None):
         parser.error('Excluded IDs are not in the selected repositories: ' + ', '.join(sorted(unknown)))
     template = ROOT / 'data/prompt_templates/prompt_with_code_and_tests.json'
     instructions = template.with_name('prompt_with_code_and_test.txt')
+    diagnostic_path = args.diagnostic_paths.resolve() if args.diagnostic_paths else None
+    diagnostics = load_diagnostic_paths(diagnostic_path) if diagnostic_path else {}
     plans = []
     # Check every selected repository before spending credits on any generation.
     for repo, source_rows in selections.items():
@@ -129,6 +134,12 @@ def main(argv=None):
             'no_code_instance_ids': no_code,
             'excluded_instance_ids': excluded,
         }
+        if diagnostic_path:
+            matched = sum(diagnostics_for_row(diagnostics, row) is not None for row in rows)
+            print(f'{repo}: diagnostic guidance for {matched}/{len(rows)} instances', flush=True)
+            root = root.with_name(root.name + '_diagnostic')
+            manifest.update(diagnostic_paths_sha256=fingerprint(diagnostic_path),
+                            diagnostic_instructions_sha256=fingerprint(INSTRUCTIONS))
         manifest_path = root / 'run_config.json'
         if manifest_path.exists():
             previous = json.loads(manifest_path.read_text(encoding='utf-8'))
@@ -167,12 +178,13 @@ def main(argv=None):
         generated = root / 'generated_tests'
         results = root / 'execution_results.json'
         if args.stage in ('all', 'generate'):
+            diagnostic_args = ('--diagnostic-paths', diagnostic_path) if diagnostic_path else ()
             run_module('scripts.generator.llm_query',
                        '--dataset_csv', selected_csv, '--model', args.model,
                        '--exp_name', 'brt', '--query_time', args.samples, '--temperature', args.temperature,
                        '--context_code_path', paths.code, '--context_test_path', tests,
                        '--template_file', template, '--out_dir', generated,
-                       '--save_prompt', '--prompt_dir', root / 'prompts', env=env)
+                       '--save_prompt', '--prompt_dir', root / 'prompts', *diagnostic_args, env=env)
         for row in rows:
             for sample in range(1, args.samples + 1):
                 candidate = generated / f'{row["instance_id"]}_n{sample}.txt'

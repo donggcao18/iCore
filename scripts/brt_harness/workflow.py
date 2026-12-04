@@ -7,6 +7,7 @@ from pathlib import Path
 
 from scripts.brt_harness.execution import apply_patch, snapshot
 from scripts.brt_harness.materialize import materialize, parse_candidate
+from scripts.generator.diagnostic_paths import INSTRUCTIONS
 
 
 SYSTEM = """Write a new bug reproduction test as a sibling of an existing test.
@@ -65,9 +66,13 @@ def feedback_for(result, issue):
 
 
 def generate_instance(row, repo, context, code_context, runner, complete, output,
-                      *, attempts=4, temperature=0.7, max_hosts=2, max_lookups=3):
+                      *, attempts=4, temperature=0.7, max_hosts=2, max_lookups=3,
+                      diagnostic_context=None):
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
+    system = SYSTEM
+    if diagnostic_context:
+        system += '\n' + INSTRUCTIONS.read_text(encoding='utf-8')
     hosts = context.hosts(row['problem_statement'], max_hosts)
     calibrations = {}
     for position, host in enumerate(hosts):
@@ -96,7 +101,9 @@ def generate_instance(row, repo, context, code_context, runner, complete, output
         user = dict(issue=row['problem_statement'], test_context=package,
                     production_context=code_context, previous_candidate=previous,
                     feedback=feedback)
-        messages = [dict(role='system', content=SYSTEM), dict(role='user', content=json.dumps(user))]
+        if diagnostic_context:
+            user['diagnostic_paths'] = diagnostic_context
+        messages = [dict(role='system', content=system), dict(role='user', content=json.dumps(user))]
         folder = output / 'attempts' / str(number)
         save_json(folder / 'prompt.json', messages)
         save_json(folder / 'context.json', package)

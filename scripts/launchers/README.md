@@ -54,6 +54,37 @@ buggy/fixed outcomes to `execution_results.json` and reproduction totals/rates t
 `summary.json`. Keep the model, repository, iteration count, sample count, and
 output root consistent with the generation run.
 
+### Generate with diagnostic paths
+
+Pass `--diagnostic-paths` to use the bundled
+[`diagnostic_generation_paths.jsonl`](../../data/swt-bench-verified/diagnostic_generation_paths.jsonl)
+for the 6 Pylint and 15 pytest instances in the normalized SWT-bench Verified CSV.
+Run the launcher once per repository with that repository's existing retrieval
+outputs. Keep the flag on evaluation-only runs so they use the same results
+directory.
+
+```bash
+REPO=pytest-dev/pytest bash scripts/launchers/generate_brt_swt_verified.sh --diagnostic-paths
+REPO=pylint-dev/pylint bash scripts/launchers/generate_brt_swt_verified.sh --diagnostic-paths
+```
+
+With `run_retrieval_brt_swt_verified.sh`, the same flag applies to the final
+generation and evaluation stage.
+
+The standard runner saves prompts, candidates, and evaluations under
+`i3_s1_diagnostic/` with the default iteration and sample counts. The flag also
+accepts a custom JSONL export. Each record must match the instance's repository
+and base commit. Instances without records use the ordinary prompt. When using
+`scripts.generator.llm_query` directly, give custom output and prompt directories
+dedicated to the diagnostic run.
+
+This is an oracle-guided experiment. The export takes production steps from
+the Pylint E2R verification run and the saved pytest E2R proposals. It keeps
+source locations, proposed links, and evidence labels. It omits the reference
+test selectors, inputs, assertions, and narrative, as well as fixed-source
+content. Pytest proposals use fix-derived endpoints and source inspection or
+focused probes. See the source artifacts and exporter in the [E2R guide](../../research/E2R/README.md).
+
 To resume test retrieval alone with the same DeepSeek R1/pytest selections:
 
 ```bash
@@ -450,7 +481,7 @@ To run it through the Gemini gateway, set the key in the same shell and start
 the launcher:
 
 ```bash
-export LITELLM_BASE_URL='https://ranges-isa-disabled-milton.trycloudflare.com/v1'
+export LITELLM_BASE_URL='https://prediction-aye-rca-here.trycloudflare.com/v1'
 read -r -s -p 'LiteLLM team API key: ' LITELLM_API_KEY
 echo
 export LITELLM_API_KEY

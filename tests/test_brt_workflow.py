@@ -15,6 +15,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from scripts import run_brt as brt
+from scripts.generator.diagnostic_paths import DEFAULT_PATHS, INSTRUCTIONS, diagnostics_for_row, load_diagnostic_paths
 from scripts.utils.benchmark_data import load_selected_csv
 from scripts.generator.make_prompt_util import get_retrieval_docs, get_related_test
 
@@ -130,6 +131,30 @@ class BrtWorkflowTests(unittest.TestCase):
             brt.main(self.args + ['--stage', 'evaluate'])
         self.assertEqual(len(self.commands), 2)
         self.assertTrue(all(module.endswith('postprocess_swe') for module, _, _ in self.commands))
+
+    def test_diagnostic_run_isolates_artifacts_and_checks_the_revision(self):
+        instance = 'pylint-dev__pylint-7277'
+        record = load_diagnostic_paths(DEFAULT_PATHS)[instance]
+        old_id = self.rows[0]['instance_id']
+        self.rows[0].update(instance_id=instance, base_commit=record['base_commit'])
+        write_csv(self.csv, self.rows)
+        paths = brt.artifact_paths(self.output, 'swt-verified', MODEL, REPOS[0])
+        for path in (paths.code, paths.tests / 'related_tests_4.json'):
+            context = json.loads(path.read_text())
+            path.write_text(json.dumps({instance: context[old_id]}))
+        args = self.args + ['--stage', 'generate', '--diagnostic-paths']
+        with patch.object(brt, 'preflight'), patch.object(brt, 'run_module', side_effect=self.run_module):
+            brt.main(args)
+        self.assertEqual(self.commands[0][1][-2:], ('--diagnostic-paths', DEFAULT_PATHS))
+        root = paths.category('brt') / 'i3_s1_diagnostic'
+        manifest = json.loads((root / 'run_config.json').read_text())
+        self.assertEqual(manifest['diagnostic_paths_sha256'], brt.fingerprint(DEFAULT_PATHS))
+        self.assertTrue((root / 'generated_tests' / f'{instance}_n1.txt').is_file())
+        self.rows[0]['base_commit'] = 'f' * 40
+        write_csv(self.csv, self.rows)
+        with patch.object(brt, 'run_module') as run, self.assertRaisesRegex(ValueError, 'base commit'):
+            brt.main(args)
+        run.assert_not_called()
 
     def test_preflight_does_not_generate_or_write_experiment(self):
         with patch.object(brt, 'preflight') as preflight, patch.object(brt, 'run_module') as run:
@@ -284,6 +309,31 @@ class BrtWorkflowTests(unittest.TestCase):
 
 
 class EvaluationTests(unittest.TestCase):
+    def test_prompt_receives_only_projected_production_routes(self):
+        records = load_diagnostic_paths(DEFAULT_PATHS)
+        with tempfile.TemporaryDirectory() as folder:
+            namespace = dict(ROOT_DIR=folder, Path=Path, os=os, re=re, json=json, INSTRUCTIONS=INSTRUCTIONS)
+            load_functions(ROOT / 'scripts/generator/llm_query.py', ['make_messages_from_dataset'], namespace)
+            for instance, symbol, reference in (
+                    ('pylint-dev__pylint-7277', 'modify_sys_path', 'test_modify_sys_path'),
+                    ('pytest-dev__pytest-5631', 'num_mock_patch_args', 'test_mock_sentinel')):
+                with self.subTest(instance=instance):
+                    row = dict(records[instance], problem_statement='Reported behavior', patch='SECRET FIX',
+                               test_patch='SECRET TEST', FAIL_TO_PASS='SECRET SELECTOR')
+                    routes = diagnostics_for_row(records, row)
+                    messages = namespace['make_messages_from_dataset'](
+                        'brt', row, None, None,
+                        str(ROOT / 'data/prompt_templates/prompt_with_code_and_tests.json'),
+                        diagnostic_context=routes)
+                    self.assertIn('observable result', messages[0]['content'])
+                    content = messages[-1]['content']
+                    context = content.split('<diagnostic_paths>\n')[1].split('\n</diagnostic_paths>')[0]
+                    self.assertEqual(json.loads(context), routes)
+                    self.assertIn('Reported behavior', content)
+                    self.assertIn(symbol, context)
+                    self.assertNotIn('SECRET', content)
+                    self.assertNotIn(reference, context)
+
     def test_null_code_omits_only_code_section_and_retains_issue_and_test_context(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

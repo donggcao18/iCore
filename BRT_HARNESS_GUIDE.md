@@ -1,8 +1,8 @@
 # Experimental BRT harness
 
 This opt-in harness uses retrieved tests as execution scaffolds and behavior and
-assertion examples. The original `scripts.run_brt` pipeline is unchanged. The
-first adapter supports pytest, including unittest classes run through pytest.
+assertion examples. The first harness adapter supports pytest, including
+unittest classes run through pytest.
 Django and SymPy's native runners are explicitly unsupported.
 
 ## Run
@@ -32,6 +32,10 @@ are stripped from production context. All test snippets are rehydrated from
 Missing base references are recorded; an empty usable reference set falls back
 to lexical selection of existing base tests, visibly marked in the artifacts.
 Do not treat this fallback as successful retrieval.
+
+Add `--diagnostic-paths` and use a dedicated `--output-dir` for the diagnostic
+experiment. The harness includes the pinned production routes in generation and
+repair prompts. See the [diagnostic path inputs and launcher usage](scripts/launchers/README.md#generate-with-diagnostic-paths).
 
 `--python /path/to/historical/env/bin/python` overrides Conda resolution. Otherwise
 the existing `setup_<owner>_<repo>__<version>` environments are used. The source

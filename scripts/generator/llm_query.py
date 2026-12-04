@@ -8,6 +8,7 @@ from scripts.config import ROOT_DIR
 import argparse
 from tqdm import tqdm
 from datasets import load_dataset
+from scripts.generator.diagnostic_paths import DEFAULT_PATHS, INSTRUCTIONS, diagnostics_for_row, load_diagnostic_paths
 from scripts.generator.make_prompt_util import get_aegis_context, get_assertflip_context, get_bm25_context, get_otter_focal_funcs, get_retrieval_docs, get_related_test
 from scripts.utils.llm_api import query_llm
 
@@ -29,10 +30,11 @@ def get_relevant_docs(instance_id, docs_path):
     
     return '\n'.join(relevant_docs)
 
-def make_messages_from_dataset(exp_name, bug_report, context_code_path, context_test_path, template_file, prompt_dir=None):
+def make_messages_from_dataset(exp_name, bug_report, context_code_path, context_test_path, template_file,
+                               prompt_dir=None, diagnostic_context=None):
     prompt_save_path = (Path(prompt_dir) / f'{bug_report["instance_id"]}.json' if prompt_dir
                         else Path(ROOT_DIR) / 'data' / exp_name / 'prompts' / f'{bug_report["instance_id"]}.json')
-    if os.path.exists(prompt_save_path):
+    if diagnostic_context is None and os.path.exists(prompt_save_path):
         with open(prompt_save_path, 'r') as f:
             return json.load(f)
 
@@ -87,24 +89,28 @@ def make_messages_from_dataset(exp_name, bug_report, context_code_path, context_
         else:
             current_query = re.sub(r'\n*<test>\s*{{related_tests}}\s*</test>', '', current_query)
             current_query = current_query.replace('{{related_tests}}', '')
+    if diagnostic_context:
+        messages[0]['content'] += '\n\n' + INSTRUCTIONS.read_text(encoding='utf-8')
+        current_query += '\n\n<diagnostic_paths>\n' + json.dumps(diagnostic_context) + '\n</diagnostic_paths>'
     messages[-1]['content'] = current_query
 
     return messages
 
 def query_llm_for_gentest(
     # proj, bug_id, 
-    exp_name, model, bug_report, context_code_path, context_test_path, template_file, save_prompt=False, prompt_save_path=None, save_message=False, temperature=0.7, prompt_dir=None):
+    exp_name, model, bug_report, context_code_path, context_test_path, template_file, save_prompt=False, prompt_save_path=None, save_message=False, temperature=0.7, prompt_dir=None, diagnostic_context=None):
     
     # chat_mode = model_is_chat(model)
     
-    prompt = make_messages_from_dataset(exp_name, bug_report, context_code_path, context_test_path, template_file, prompt_dir=prompt_dir)
+    prompt = make_messages_from_dataset(exp_name, bug_report, context_code_path, context_test_path, template_file,
+                                        prompt_dir=prompt_dir, diagnostic_context=diagnostic_context)
 
     if save_prompt:
         ext = 'json'
         if prompt_save_path is None:
             prompt_save_path = (Path(prompt_dir) / f'{bug_report["instance_id"]}.json' if prompt_dir
                                 else Path(ROOT_DIR) / 'data' / exp_name / 'prompts' / f'{bug_report["instance_id"]}.json')
-        if not os.path.exists(prompt_save_path):
+        if diagnostic_context or not os.path.exists(prompt_save_path):
             Path(prompt_save_path).parent.mkdir(parents=True, exist_ok=True)
             with open(prompt_save_path, 'w') as f:
                 if ext == 'json':
@@ -141,7 +147,7 @@ def query_llm_for_gentest(
         
     return gen_test
 
-def query_times(args, bug_report):
+def query_times(args, bug_report, diagnostic_context=None):
     times = args.query_time
     model = args.model
     for i in tqdm(range(0, times)):
@@ -164,6 +170,7 @@ def query_times(args, bug_report):
             save_message=args.save_message,
             temperature=args.temperature,
             prompt_dir=getattr(args, 'prompt_dir', None),
+            diagnostic_context=diagnostic_context,
         )
         if gen_test is None:
             raise RuntimeError(
@@ -180,6 +187,8 @@ if __name__ == '__main__':
     parser.add_argument('--query_time', type=int, default=10)
     parser.add_argument('--context_code_path', default=None)
     parser.add_argument('--context_test_path', default=None)
+    parser.add_argument('--diagnostic-paths', type=Path, nargs='?', const=DEFAULT_PATHS,
+                        help='Use revision-matched E2R guidance. With no path, use the bundled Verified routes.')
     parser.add_argument('--out_dir', default=None)
     parser.add_argument('--save_prompt', action='store_true')
     parser.add_argument('--prompt_dir', type=Path, help='Optional directory for saved/reused prompts.')
@@ -218,6 +227,13 @@ if __name__ == '__main__':
     else:
         parser.error('Select --dataset_csv, --swt, or --tdd')
 
+    diagnostics = load_diagnostic_paths(args.diagnostic_paths) if args.diagnostic_paths else {}
+    if args.diagnostic_paths:
+        if args.prompt_dir is None:
+            args.prompt_dir = Path(ROOT_DIR) / 'data' / args.exp_name / 'diagnostic_prompts'
+        if args.out_dir is None:
+            args.out_dir = Path(ROOT_DIR) / 'data' / args.exp_name / f'gen_tests_{args.model}_diagnostic'
+
     if args.from_id == '':
         flag = True
     else:
@@ -234,4 +250,4 @@ if __name__ == '__main__':
         #     continue
         print("generating", bug_id)
 
-        query_times(args, bug_report)
+        query_times(args, bug_report, diagnostics_for_row(diagnostics, bug_report))

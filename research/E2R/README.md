@@ -147,3 +147,23 @@ prints the directory containing `inputs.jsonl`, per-test `input.json` files,
 and source excerpts. Follow the same [agent guide](DIAGNOSTIC_PATH.md) to save
 `path.json` beside each input. This source preparation does not require the
 historical pytest runtime or the non-Python files from the partial clone.
+
+## Export paths for iCoRe test generation
+
+The generation export uses Pylint's `runs/pylint-verification-final/` records and
+pytest's `runs/agent-pytest/` input and path pairs. It checks the source records
+against the normalized Verified CSV, including the exact selector, revision,
+and test patch hash. It projects each route to production locations, preserving
+gaps, link evidence, and Pylint's verified prefix. Identical production routes
+from multiple selectors are collapsed. The export contains no selector text,
+gold test source, free-form witness descriptions, or production patch text.
+
+The local `runs/` tree is needed only to regenerate the bundled generation
+input. Run from the repository root with the original research artifacts present.
+
+```sh
+python -m research.E2R.export_generation_paths
+```
+
+The result is [diagnostic_generation_paths.jsonl](../../data/swt-bench-verified/diagnostic_generation_paths.jsonl).
+Use it with [iCoRe's diagnostic generation option](../../scripts/launchers/README.md#generate-with-diagnostic-paths).

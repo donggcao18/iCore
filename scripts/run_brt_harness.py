@@ -11,6 +11,7 @@ from scripts.brt_harness.context import TestContext
 from scripts.brt_harness.execution import PytestRunner, evaluate_frozen, git
 from scripts.brt_harness.workflow import digest, generate_instance, save_json
 from scripts.config import BASE_URL, REPO_ROOT_DIR
+from scripts.generator.diagnostic_paths import DEFAULT_PATHS, INSTRUCTIONS, diagnostics_for_row, load_diagnostic_paths
 from scripts.test_retrieval.augment_oracle import base_sources
 from scripts.retrieval_formats import split_code_documents
 
@@ -32,6 +33,8 @@ def main(argv=None):
     parser.add_argument('--repo-dir', type=Path)
     parser.add_argument('--tests', type=Path, required=True, help='Retrieved tests JSON keyed by instance ID.')
     parser.add_argument('--code', type=Path, help='Optional base production snippets JSON keyed by instance ID.')
+    parser.add_argument('--diagnostic-paths', type=Path, nargs='?', const=DEFAULT_PATHS,
+                        help='Use revision-matched E2R guidance. With no path, use the bundled Verified routes.')
     parser.add_argument('--output-dir', type=Path, required=True)
     parser.add_argument('--model', default='gpt-4o')
     parser.add_argument('--python', type=Path, help='Historical environment Python; otherwise resolve Conda.')
@@ -67,6 +70,7 @@ def main(argv=None):
     rows = [row for row in rows if not requested or row['instance_id'] in requested]
     references = json.loads(args.tests.read_text(encoding='utf-8'))
     code = json.loads(args.code.read_text(encoding='utf-8')) if args.code else {}
+    diagnostics = load_diagnostic_paths(args.diagnostic_paths) if args.diagnostic_paths else {}
     if not isinstance(references, dict) or not isinstance(code, dict):
         parser.error('--tests and --code must contain instance mappings')
     repo = (args.repo_dir or Path(REPO_ROOT_DIR).expanduser() / args.repo.split('/')[-1]).resolve()
@@ -87,6 +91,8 @@ def main(argv=None):
         ROOT / 'scripts/test_retrieval/augment_oracle.py',
         ROOT / 'scripts/test_retrieval/extract_oracle.py', ROOT / 'scripts/utils/llm_api.py']
     settings['implementation'] = digest({str(p.relative_to(ROOT)): p.read_text(encoding='utf-8') for p in harness_files})
+    if args.diagnostic_paths:
+        settings['diagnostic_instructions'] = digest(INSTRUCTIONS.read_text(encoding='utf-8'))
     # Preflight all inputs/manifests before creating artifacts or spending calls.
     plans = []
     for row in rows:
@@ -108,8 +114,11 @@ def main(argv=None):
         # manifest, controller, context lookup, or model prompt.
         public_row = {key: row[key] for key in ('instance_id', 'repo', 'base_commit', 'problem_statement')}
         public_row['version'] = row.get('version')
-        manifest = dict(settings=settings, input=digest(dict(row=public_row,
-                        references=references[instance], code=code.get(instance))), version=1)
+        inputs = dict(row=public_row, references=references[instance], code=code.get(instance))
+        diagnostic_context = diagnostics_for_row(diagnostics, row)
+        if diagnostic_context:
+            inputs['diagnostic_paths'] = diagnostic_context
+        manifest = dict(settings=settings, input=digest(inputs), version=1)
         manifest_path = folder / 'run_config.json'
         if manifest_path.exists() and json.loads(manifest_path.read_text(encoding='utf-8')) != manifest:
             raise RuntimeError(f'{instance}: inputs/harness changed; choose a new --output-dir')
@@ -118,9 +127,9 @@ def main(argv=None):
         generation_path = folder / 'generation.json'
         if args.stage == 'evaluate' and not generation_path.exists():
             raise RuntimeError(f'{instance}: generate and freeze a candidate before evaluating')
-        plans.append((row, folder, public_row, manifest))
+        plans.append((row, folder, public_row, manifest, diagnostic_context))
     summaries = []
-    for row, folder, public_row, manifest in plans:
+    for row, folder, public_row, manifest, diagnostic_context in plans:
         instance = row['instance_id']
         manifest_path = folder / 'run_config.json'
         generation_path = folder / 'generation.json'
@@ -148,7 +157,7 @@ def main(argv=None):
             generate_instance(public_row, repo, context, code.get(instance), runner,
                               lambda messages, temperature: query_llm(messages, args.model, temperature),
                               folder, attempts=args.attempts, temperature=args.temperature,
-                              max_hosts=args.max_hosts)
+                              max_hosts=args.max_hosts, diagnostic_context=diagnostic_context)
         if args.stage == 'prepare':
             continue
         generation = json.loads(generation_path.read_text(encoding='utf-8'))

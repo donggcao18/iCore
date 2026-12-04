@@ -5,10 +5,15 @@ is sufficient. No Google SDK or LiteLLM Python package is needed.
 
 `scripts/config.py` registers these gateway model IDs:
 
-- `gemini-3.1-flash-lite`
 - `gemini-3.5-flash-lite`
+- `gemini-3.5-flash`
+- `gemini-3.6-flash`
+- `gemini-3.7-flash`
 - `gemini-3.8-flash`
-- `team-chat` (an alias whose underlying model is chosen by the gateway)
+- `gemini-4-argon`
+- `gemini-4-carbon`
+- `gemini-4-hydrogen`
+- `gemini-4-neon`
 
 Each reads `LITELLM_API_KEY` and `LITELLM_BASE_URL`. Model IDs are sent unchanged
 in keyword extraction, initial test retrieval, reranking, draft generation, and
@@ -20,7 +25,7 @@ In the Bash shell on your Linux/Conda benchmark machine, from the checkout root:
 
 ```bash
 conda activate icore
-export LITELLM_BASE_URL='https://ranges-isa-disabled-milton.trycloudflare.com/v1'
+export LITELLM_BASE_URL='https://prediction-aye-rca-here.trycloudflare.com/v1'
 read -r -s -p 'LiteLLM team API key: ' LITELLM_API_KEY
 echo
 export LITELLM_API_KEY
@@ -40,7 +45,7 @@ workflow uses the existing Linux/Bash/Conda environment.
 To set credentials in PowerShell for Python commands launched from that shell:
 
 ```powershell
-$env:LITELLM_BASE_URL = 'https://ranges-isa-disabled-milton.trycloudflare.com/v1'
+$env:LITELLM_BASE_URL = 'https://prediction-aye-rca-here.trycloudflare.com/v1'
 $teamKey = Read-Host 'LiteLLM team API key' -AsSecureString
 $env:LITELLM_API_KEY = [System.Net.NetworkCredential]::new('', $teamKey).Password
 $env:MODEL = 'gemini-3.5-flash-lite'
@@ -108,5 +113,5 @@ directories keep Gemini runs separate from existing model runs.
 
 The ordinary chat examples use `stream=false`; initial test retrieval and
 reranking use `stream=true` and function tools, including a forced `list_root`
-call. The gateway must support those requests for the complete pipeline.
-No gateway compatibility test or benchmark run is included in this change.
+call. Gemini requests use the gateway's default routing. `ICORE_LLM_PROVIDER`
+applies to the OpenRouter request body.

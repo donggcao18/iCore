@@ -199,8 +199,14 @@ class RepositoryFixture(unittest.TestCase):
         runner.run.side_effect = [dict(status='passed', diagnostic=''),
                                   dict(status='failed', diagnostic="NameError: name 'missing_name' is not defined")]
         public = {key: self.row[key] for key in ('instance_id', 'repo', 'base_commit', 'problem_statement')}
+        routes = [{'steps': [{'path': 'core.py', 'symbol': 'api', 'line': 1}]}]
+        complete = Mock(side_effect=answers)
         result = generate_instance(public, self.repo, TestContext(self.sources, self.refs), None,
-                                   runner, lambda *args: next(answers), self.root / 'budget', attempts=3)
+                                   runner, complete, self.root / 'budget', attempts=3, diagnostic_context=routes)
+        for call in complete.call_args_list:
+            messages = call.args[0]
+            self.assertIn('observable result', messages[0]['content'])
+            self.assertEqual(json.loads(messages[1]['content'])['diagnostic_paths'], routes)
         self.assertEqual(result['attempts_used'], 3)
         self.assertEqual(result['history'][1]['status'], 'invalid_candidate')
         self.assertTrue(result['history'][2]['execution_reused'])
