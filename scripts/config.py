@@ -22,8 +22,12 @@ LITELLM_MODELS = (
 LITELLM_BASE_URL = (os.getenv('LITELLM_BASE_URL')
                     or 'https://prediction-aye-rca-here.trycloudflare.com/v1')
 
+VLLM_MODELS = ('Qwen/Qwen2.5-Coder-14B-Instruct', 'Qwen/Qwen2.5-Coder-32B-Instruct')
+VLLM_BASE_URL = os.getenv('ICORE_VLLM_BASE_URL') or 'http://127.0.0.1:8123/v1'
+
 API_KEY = {
     **{model: os.getenv('LITELLM_API_KEY') for model in LITELLM_MODELS},
+    **{model: os.getenv('VLLM_API_KEY') or 'EMPTY' for model in VLLM_MODELS},
     'deepseek/deepseek-r1-0528': os.getenv('QWEN_API_KEY'),
     'openai/gpt-6-luna': os.getenv('QWEN_API_KEY'),
     'z-ai/glm-5.3-flash': os.getenv('QWEN_API_KEY'),
@@ -41,6 +45,7 @@ API_KEY = {
 
 BASE_URL = {
     **{model: LITELLM_BASE_URL for model in LITELLM_MODELS},
+    **{model: VLLM_BASE_URL for model in VLLM_MODELS},
     'deepseek/deepseek-r1-0528': os.getenv('QWEN_BASE_URL') or 'https://openrouter.ai/api/v1',
     'openai/gpt-6-luna': os.getenv('QWEN_BASE_URL') or 'https://openrouter.ai/api/v1',
     'z-ai/glm-5.3-flash': os.getenv('QWEN_BASE_URL') or 'https://openrouter.ai/api/v1',

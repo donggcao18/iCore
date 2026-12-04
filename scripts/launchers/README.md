@@ -85,6 +85,63 @@ test selectors, inputs, assertions, and narrative, as well as fixed-source
 content. Pytest proposals use fix-derived endpoints and source inspection or
 focused probes. See the source artifacts and exporter in the [E2R guide](../../research/E2R/README.md).
 
+### Run Qwen 14B or 32B through vLLM
+
+Run the server in a separate Linux vLLM environment with a CUDA build compatible
+with the GPU server driver. The launcher uses the Qwen2.5-Coder Instruct family
+from the local distillation experiment. It defaults to FP16, the Triton
+attention backend, and four-way tensor parallelism for Quadro RTX 8000 GPUs.
+It inherits `CUDA_VISIBLE_DEVICES` from the job allocation. The Qwen chat
+template and Hermes tool parser support the pipeline's streamed retrieval calls.
+[vLLM GPU setup](https://docs.vllm.ai/en/stable/getting_started/installation/gpu/)
+[NVIDIA compute capabilities](https://developer.nvidia.com/cuda/gpus)
+[vLLM attention backends](https://docs.vllm.ai/en/stable/design/attention_backends/)
+[vLLM Qwen tool calling](https://docs.vllm.ai/en/stable/features/tool_calling/#qwen-models)
+
+From the iCoRe root on the GPU server, activate the `icore` environment and run
+the whole pipeline in one terminal:
+
+```bash
+conda activate icore
+export REPO_ROOT_DIR="${REPO_ROOT_DIR:-$PWD/repos}"  # Use your prepared benchmark clones.
+# Set this if vllm is installed in a separate environment and is outside PATH.
+# export ICORE_VLLM_BIN=/path/to/vllm-env/bin/vllm
+REPO=pytest-dev/pytest bash scripts/launchers/qwen_vllm.sh all 14B --diagnostic-paths
+```
+
+`all` starts a vLLM process on loopback, waits for the selected model to load,
+and runs the existing retrieval and BRT launcher. The launcher stops its own
+vLLM process when the pipeline ends. It prints the server log path at startup.
+Use `32B` for the larger model or `REPO=pylint-dev/pylint` for Pylint. If the
+first weight download needs more than 30 minutes, set
+`ICORE_VLLM_STARTUP_TIMEOUT` in seconds. Use `ICORE_VLLM_PORT` to select a free
+port if 8123 is in use. Keep the same endpoint when resuming an existing run.
+
+The separate `serve`, `check`, and `run` modes support a persistent endpoint.
+Run `serve` in the vLLM environment and `check` or `run` in the iCoRe environment.
+
+```bash
+bash scripts/launchers/qwen_vllm.sh serve 14B
+bash scripts/launchers/qwen_vllm.sh check 14B
+REPO=pytest-dev/pytest bash scripts/launchers/qwen_vllm.sh run 14B --diagnostic-paths
+```
+
+Each checkpoint has its own model-specific output directory, such
+as `retrieval_results/swt-bench-verified/Qwen%2FQwen2.5-Coder-14B-Instruct/`.
+Serving Qwen can run alongside a Gemini job. If benchmark jobs share checkouts,
+per-instance workspaces, or benchmark Conda environments, run their pipelines
+sequentially. Retrieval changes checkout revisions and evaluation reinstalls
+the project into the benchmark environment.
+
+The default endpoint is `http://127.0.0.1:8123/v1`. Set `ICORE_VLLM_PORT` in both
+shells to use another port. To connect to an already running vLLM instance,
+set `ICORE_VLLM_BASE_URL` in the iCoRe shell and expose the matching
+`Qwen/Qwen2.5-Coder-14B-Instruct` or `Qwen/Qwen2.5-Coder-32B-Instruct` model ID.
+If the server requires authentication, export the same `VLLM_API_KEY` in both
+shells. `ICORE_VLLM_MODEL_PATH` can point to a locally cached copy of the selected
+checkpoint. For the server, `ICORE_VLLM_TP`, `ICORE_VLLM_MAX_MODEL_LEN`, and
+`ICORE_VLLM_GPU_MEMORY_UTILIZATION` override the defaults of 4, 32768, and 0.85.
+
 To resume test retrieval alone with the same DeepSeek R1/pytest selections:
 
 ```bash
