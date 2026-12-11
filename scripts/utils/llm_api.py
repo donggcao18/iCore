@@ -5,9 +5,9 @@ import os
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 
-from openai import OpenAI, APIError, RateLimitError
+from openai import OpenAI, APIError, Omit, RateLimitError
 
-from scripts.config import API_KEY, BASE_URL, LITELLM_MODELS, VLLM_MODELS
+from scripts.config import API_KEY, BASE_URL, GEMINI_MODELS, USE_CLOUDFLARE_GEMINI, VLLM_MODELS
 from scripts.utils.request_watchdog import request_watchdog
 
 
@@ -64,7 +64,18 @@ def create_chat_completion(client, **kwargs):
     provider = os.getenv('ICORE_LLM_PROVIDER')
     # The routing envelope is an OpenRouter extension.
     model = kwargs.get('model')
-    if provider and model not in LITELLM_MODELS and model not in VLLM_MODELS:
+    if model in GEMINI_MODELS and USE_CLOUDFLARE_GEMINI:
+        if not API_KEY[model]:
+            raise ValueError('Export CLOUDFLARE_ACCOUNT_ID and CF_AIG_TOKEN to use the Gemini gateway.')
+        kwargs['model'] = f'google-ai-studio/{model}'
+        # Send the token only in the gateway header. Cloudflare supplies the Google key.
+        kwargs['extra_headers'] = {
+            **(kwargs.get('extra_headers') or {}),
+            'Authorization': Omit(),
+            'cf-aig-authorization': f'Bearer {API_KEY[model]}',
+            'cf-aig-no-wholesale': 'true',
+        }
+    elif provider and model not in GEMINI_MODELS and model not in VLLM_MODELS:
         body = dict(kwargs.get('extra_body') or {})
         body.setdefault('provider', {
             'only': [provider], 'allow_fallbacks': False,
@@ -138,6 +149,8 @@ def query_chat_llm(prompt, model, temperature=0.7, *, max_tokens=None, raise_on_
     api_key = API_KEY.get(model, None)
     base_url = BASE_URL.get(model, None)
     if not api_key:
+        if model in GEMINI_MODELS and USE_CLOUDFLARE_GEMINI:
+            raise ValueError('Export CLOUDFLARE_ACCOUNT_ID and CF_AIG_TOKEN to use the Gemini gateway.')
         raise ValueError(f'API key for model {model} is not set. Export the corresponding LITELLM_API_KEY, OPENAI_API_KEY, QWEN_API_KEY, GLM_API_KEY, or DEEPSEEK_API_KEY environment variable before running.')
     if model == 'gpt-4o' or model == 'gpt-4o-2024-08-06':
         client = OpenAI(api_key=api_key, base_url=base_url)
@@ -150,7 +163,6 @@ def query_chat_llm(prompt, model, temperature=0.7, *, max_tokens=None, raise_on_
         client = OpenAI(api_key=api_key, base_url=base_url, timeout=300)
         model_name = 'deepseek-ai/DeepSeek-V3'
     else:
-        # Configured provider model IDs are sent unchanged (including OpenRouter).
         client = OpenAI(api_key=api_key, base_url=base_url, timeout=300)
         model_name = model
     try:

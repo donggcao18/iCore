@@ -527,7 +527,7 @@ file is loaded. The model sees the bug report and the oracle test snippets;
 production fixes are used only by evaluation.
 
 The test-only launcher defaults to `gemini-3.5-flash-lite`, using
-`LITELLM_API_KEY` and `LITELLM_BASE_URL` from `scripts/config.py`. The code-only
+`CLOUDFLARE_ACCOUNT_ID` and `CF_AIG_TOKEN` from the shell. The code-only
 launcher still defaults to `deepseek/deepseek-r1-0528`, using `QWEN_API_KEY`
 and `QWEN_BASE_URL`. Each API attempt has a 500-second timeout, overridable with
 `ICORE_LLM_TIMEOUT`.
@@ -545,15 +545,16 @@ launcher or set `MODEL`, `REPO`, `ORACLE`, `DATASET_CSV`, `SAMPLES`, and
 `OUTPUT_ROOT` in the environment. Set `EXCLUDE_INSTANCE` to omit a specific ID.
 Default oracle paths follow the selected repository's name.
 
-To run it through the Gemini gateway, set the key in the same shell and start
-the launcher:
+Set the Cloudflare variables in the same shell before starting the launcher.
+Use a new output root if an existing run used the previous gateway.
 
 ```bash
-export LITELLM_BASE_URL='https://prediction-aye-rca-here.trycloudflare.com/v1'
-read -r -s -p 'LiteLLM team API key: ' LITELLM_API_KEY
-echo
-export LITELLM_API_KEY
-bash scripts/launchers/run_brt_oracle_test_swt_verified.sh
+export CLOUDFLARE_ACCOUNT_ID='def31e2cf1530789c604bdaa2abbfcf1'
+read -r -s -p 'Cloudflare AI Gateway token: ' CF_AIG_TOKEN
+printf '\n'
+export CF_AIG_TOKEN
+OUTPUT_ROOT=./retrieval_results/cloudflare-gemini \
+  bash scripts/launchers/run_brt_oracle_test_swt_verified.sh
 ```
 
 Set `MODEL=gemini-3.8-flash` before the command to choose another configured

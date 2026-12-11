@@ -7,8 +7,9 @@ REPO_ROOT_DIR = os.getenv('REPO_ROOT_DIR') or '/research/cbim/vast/qt60/any-ssr/
 ROOT_DIR = '.'
 ENV_NAME_TEMPLATE = 'setup_{name1}_{name2}__{version}'
 
-# OpenAI-compatible Gemini gateway. Keep the team key in the environment.
-LITELLM_MODELS = (
+# OpenAI-compatible Gemini gateways.
+GEMINI_MODELS = (
+    'gemini-3.1-pro-preview',
     'gemini-3.5-flash-lite',
     'gemini-3.5-flash',
     'gemini-3.6-flash',
@@ -19,14 +20,25 @@ LITELLM_MODELS = (
     'gemini-4-hydrogen',
     'gemini-4-neon',
 )
-LITELLM_BASE_URL = (os.getenv('LITELLM_BASE_URL')
-                    or 'https://prediction-aye-rca-here.trycloudflare.com/v1')
+CLOUDFLARE_ACCOUNT_ID = os.getenv('CLOUDFLARE_ACCOUNT_ID')
+CF_AIG_TOKEN = os.getenv('CF_AIG_TOKEN')
+LITELLM_BASE_URL = os.getenv('LITELLM_BASE_URL')
+# Require an explicit URL to use the old LiteLLM route. Cloudflare settings win.
+USE_CLOUDFLARE_GEMINI = not LITELLM_BASE_URL or bool(CLOUDFLARE_ACCOUNT_ID or CF_AIG_TOKEN)
+if not USE_CLOUDFLARE_GEMINI:
+    GEMINI_BASE_URL = LITELLM_BASE_URL
+    GEMINI_API_KEY = os.getenv('LITELLM_API_KEY')
+elif CLOUDFLARE_ACCOUNT_ID:
+    GEMINI_BASE_URL = f'https://gateway.ai.cloudflare.com/v1/{CLOUDFLARE_ACCOUNT_ID}/gemini/compat'
+    GEMINI_API_KEY = CF_AIG_TOKEN
+else:
+    GEMINI_BASE_URL = GEMINI_API_KEY = None
 
 VLLM_MODELS = ('Qwen/Qwen2.5-Coder-14B-Instruct', 'Qwen/Qwen2.5-Coder-32B-Instruct')
 VLLM_BASE_URL = os.getenv('ICORE_VLLM_BASE_URL') or 'http://127.0.0.1:8123/v1'
 
 API_KEY = {
-    **{model: os.getenv('LITELLM_API_KEY') for model in LITELLM_MODELS},
+    **dict.fromkeys(GEMINI_MODELS, GEMINI_API_KEY),
     **{model: os.getenv('VLLM_API_KEY') or 'EMPTY' for model in VLLM_MODELS},
     'deepseek/deepseek-r1-0528': os.getenv('QWEN_API_KEY'),
     'openai/gpt-6-luna': os.getenv('QWEN_API_KEY'),
@@ -44,7 +56,7 @@ API_KEY = {
 }
 
 BASE_URL = {
-    **{model: LITELLM_BASE_URL for model in LITELLM_MODELS},
+    **dict.fromkeys(GEMINI_MODELS, GEMINI_BASE_URL),
     **{model: VLLM_BASE_URL for model in VLLM_MODELS},
     'deepseek/deepseek-r1-0528': os.getenv('QWEN_BASE_URL') or 'https://openrouter.ai/api/v1',
     'openai/gpt-6-luna': os.getenv('QWEN_BASE_URL') or 'https://openrouter.ai/api/v1',
