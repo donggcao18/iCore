@@ -1,5 +1,52 @@
 # Pylint diagnostic path construction
 
+## SWE-Gym pilot with Conda
+
+Run one exact `FAIL_TO_PASS` test per instance, for up to two instances per command.
+The launcher needs Python 3.10+, Git, and PyArrow for Parquet input. The test
+interpreter comes from a prepared environment with the repository's test
+dependencies. The launcher exports the dataset's exact Git revision for each
+trial and checks that the project imports from that export.
+
+The following PowerShell setup uses the published dataset revision and the
+`pydantic__pydantic-9135` base commit. Reuse the cached Parquet file and local
+Git objects if they are already present.
+
+```powershell
+New-Item -ItemType Directory -Force .cache | Out-Null
+curl.exe -fL https://huggingface.co/datasets/SWE-Gym/SWE-Gym/resolve/26a6eae79ae9cb6d4307c3cc99c126fbf23cb3f0/data/train-00000-of-00001.parquet -o .cache/swe-gym-26a6eae.parquet
+git init --bare repos/pydantic
+git -C repos/pydantic fetch --no-tags --depth=1 https://github.com/pydantic/pydantic.git 8128821b864db533b7c5c0c75589777c10d5cda7:refs/heads/swe-gym-9135
+
+conda create -n swe-gym-pilot python=3.10 pip -y
+conda activate swe-gym-pilot
+python -m pip install pyarrow pytest==8.1.1 pytest-benchmark==4.0.0 pydantic-core==2.17.0 annotated-types==0.6.0 dirty-equals==0.7.1 typing-extensions==4.11.0 eval-type-backport==0.1.3
+
+python -m research.E2R.swe_gym `
+  --dataset .cache/swe-gym-26a6eae.parquet `
+  --instance-id pydantic__pydantic-9135 `
+  --python (Get-Command python).Source `
+  --plugin pytest_benchmark.plugin `
+  --output research/E2R/runs/swe-gym-pilot
+```
+
+Use a new output directory on each run. Read `summary.json` for the regression,
+path, and mechanism verdicts. Each instance's `run.json` contains the three
+trial outcomes and failure signatures. Its `paths.json` contains the route to
+the observed failure and the calls to patch-derived candidates, with invocation
+IDs in `calls.jsonl`. The exit code reflects whether the regression replayed.
+Candidate paths establish reachability. Mechanism verification needs targeted probes.
+
+Repeat `--instance-id` when both samples can use the same environment and pytest
+flags. Use `--selector` with a single instance to choose a specific dataset test.
+Use `--project` if the import name differs from the repo name. To build generated
+sources in each export, pass the arguments to the prepared interpreter. For Hydra,
+with Java on `PATH`, use `--prepare-arg=setup.py --prepare-arg=antlr` and load
+`--plugin hydra.extra.pytest_plugin`. Each trial saves its preparation logs.
+The pilot expects an exact pytest node ID and imports from the exported checkout.
+
+## Prepare the Pylint cases
+
 The runner reads the six Pylint cases from the [normalized input CSV](../../data/swt-bench-verified/oracle_input_pylint_pytest.csv).
 It takes entry selectors from `FAIL_TO_PASS` and uses the supplied root-cause
 candidates from the [earlier endpoint input](../diagnostic_path/pylint_known_endpoints_inputs.jsonl).

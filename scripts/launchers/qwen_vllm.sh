@@ -84,7 +84,7 @@ case "$action" in
         ;;
     serve)
         # Use the GPUs allocated to this process by CUDA_VISIBLE_DEVICES or the scheduler.
-        attention_backend="${ICORE_VLLM_ATTENTION_BACKEND:-TRITON_ATTN}"
+        attention_backend="${ICORE_VLLM_ATTENTION_BACKEND:-auto}"
         attention_args=()
         if [[ "$attention_backend" != auto ]]; then
             attention_args=(--attention-backend "$attention_backend")

@@ -220,17 +220,22 @@ def failure_signature(failure, tree, destination):
     }
 
 
-def run_trial(args, tree, selector, project, destination, python, *, trace_config=None):
+def run_trial(args, tree, selector, project, destination, python, *, trace_config=None,
+              pytest_args=(), autoload_plugins=False):
     env = clean_environment()
     report_file = destination / "report.json"
-    env.update(PYTEST_DISABLE_PLUGIN_AUTOLOAD="1", ICORE_BRT_REPORT=str(report_file))
+    if autoload_plugins:
+        env.pop("PYTEST_DISABLE_PLUGIN_AUTOLOAD", None)
+    else:
+        env["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] = "1"
+    env["ICORE_BRT_REPORT"] = str(report_file)
     env["PYTHONPATH"] = os.pathsep.join(str(tree / name) for name in ("src", "lib", "."))
     flags = ["--tb=short", "--basetemp", str(destination / "pytest-temp")]
     for plugin in args.plugin:
         flags.extend(["-p", plugin])
     config = {
         "selector": selector, "destination": str(destination), "project": project,
-        "pytest_args": [*flags, "--", selector], "plugin_paths": PLUGINS,
+        "pytest_args": [*flags, *pytest_args, "--", selector], "plugin_paths": PLUGINS,
         "max_calls": args.max_calls, "traced": trace_config is not None,
         **(trace_config or {}),
     }

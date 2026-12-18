@@ -35,7 +35,8 @@ def main():
     environment = {
         "executable": sys.executable, "python_version": sys.version, "os": platform.platform(),
         "cwd": str(root), "prefix": sys.prefix, "origins": {},
-        "flags": {"disable_plugin_autoload": True, "user_site": not sys.flags.no_user_site},
+        "flags": {"disable_plugin_autoload": bool(os.environ.get("PYTEST_DISABLE_PLUGIN_AUTOLOAD")),
+                  "user_site": not sys.flags.no_user_site},
     }
     try:
         from importlib.metadata import distributions
