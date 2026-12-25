@@ -46,10 +46,17 @@ same CSV; it preserves existing repository changes. Retrieval requires clean
 benchmark checkouts.
 
 1. Install Dependencies
-Clone the repository and install the required Python packages:
+Clone the repository. From its root, create a Conda environment with Python 3.10.22
+and install the required Python packages:
 ```sh
-pip install -r requirements.txt
+conda create -n icore python=3.10.22 pip -y
+conda activate icore
+python -m pip install -r requirements.txt
 ```
+
+Activate `icore` in each new shell before running the pipeline. This environment
+runs iCoRe itself; the benchmark projects use separate Conda environments, created
+in step 2.
 
 Set API credentials in your shell before running retrieval or generation:
 
