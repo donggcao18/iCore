@@ -67,20 +67,24 @@ def main():
             raise RuntimeError("The current worker requires Python 3.9+")
         root = Path(config["workdir"]).resolve()
         info["workdir"] = str(root)
-        instance = config["instance_id"]
+        # Images may lack the instance branches, whose tips also delete the
+        # FAIL_TO_PASS files. Inject the bug into the mirror's working commit.
         sha = None
-        for ref in ("refs/heads/" + instance, "refs/remotes/origin/" + instance):
+        for ref in ("refs/remotes/origin/main", "refs/heads/main", "HEAD"):
             try:
                 sha = git(root, "rev-parse", "--verify", ref + "^{commit}").decode().strip()
                 break
             except RuntimeError:
                 continue
         if sha is None:
-            raise ValueError("Instance branch is absent from the image: " + instance)
+            raise ValueError("No base commit in the image checkout")
         git(root, "checkout", "--detach", sha)
-        info["buggy_sha"] = git(root, "rev-parse", "HEAD").decode().strip()
-        info["stage"] = "reverse_patch"
+        info["base_sha"] = git(root, "rev-parse", "HEAD").decode().strip()
+        info["stage"] = "inject_patch"
         patch = config["patch"].encode("utf-8")
+        git(root, "apply", "--check", "-", patch=patch)
+        git(root, "apply", "-", patch=patch)
+        info["stage"] = "reverse_patch"
         before = restore_working(root, patch, output)
         if config["trial"] != "fixed":
             git(root, "apply", "--check", "-", patch=patch)

@@ -56,7 +56,7 @@ python -m research.diagnostic_path.smith_execution.run \
   --timeout 120
 ```
 
-The first instance is from iniconfig. The runner pulls the manifest's image if absent, inspects its actual image ID, and starts fresh containers using that immutable ID. It resolves the selected instance branch to a commit. The worker reverses SWE-smith's injecting patch to materialize the working version and checks that the affected files changed. In buggy trials it reapplies the mutation and verifies the original file bytes were recovered.
+The first instance is from iniconfig. The runner pulls the manifest's image if absent, inspects its actual image ID, and starts fresh containers using that immutable ID. The worker checks out the working commit on the image's `main` branch and applies SWE-smith's injecting patch to build the buggy version. It avoids the instance branches: images may lack them, and their final commit deletes the `FAIL_TO_PASS` test files. The worker then reverses the patch to materialize the working version and checks that the affected files changed. In buggy trials it reapplies the mutation and verifies the buggy file bytes were recovered.
 
 Each selector has three fresh trials, `base`, `fixed`, and `traced-base`. The first two establish the buggy failure and working pass. The third must reproduce the original failure signature with instrumentation. The test process checks that project imports originate in the intended checkout. Scope information records missing native frames, subprocess and thread indicators, replaced hooks, and truncation.
 
@@ -73,7 +73,7 @@ If an image, interpreter, or runner setting needs adjustment, supply an override
 }
 ```
 
-Pass `--overrides path/to/overrides.json` to the run command. Defaults preserve image plugin autoloading. A profile using a different initialization procedure needs that setup verified before its results can be used. A missing legacy image or missing instance branch is reported as an infrastructure error. An override image must contain the matching instance branch and dependencies.
+Pass `--overrides path/to/overrides.json` to the run command. Defaults preserve image plugin autoloading. A profile using a different initialization procedure needs that setup verified before its results can be used. A missing image is reported as an infrastructure error. A patch that does not apply to `main` is reported as `preparation_error`. An override image must contain the matching repository commit and dependencies.
 
 ## 4. Run the 20-repository pilot
 
@@ -104,6 +104,23 @@ The command prints counts per repository and writes `selector-summary.csv`, incl
 Each `test-NNN/result.json` records the selected test, environment, regression verdict, candidate mapping, trace scope, target routes, and failure route. The `evidence` field points to its `attempt-NNN` directory. Inside each trial, `evidence/stdout.txt`, `evidence/stderr.txt`, `evidence/report.json`, and `evidence/environment.json` explain collection and runtime outcomes. A worker preparation failure is in `evidence/worker.json`. Docker launch output is in `transport.stderr.txt`. The traced trial also has `calls.jsonl`, `probes.jsonl`, and `trace.json` at its trial root.
 
 An `observed` path has a reproduced regression and an anchored route with direct observed calls and no recorded completeness limitation. A `partial` path has target hits with gaps or scope limitations. `unreached` has a reproduced regression but no target hits within the supported scope. `blocked` and `inconclusive` name cases needing more execution support. These outputs establish reachability to patch-mapped functions. State and value probes are the next step for verifying a failure mechanism and choosing an issue-grounded production entry for student supervision.
+
+### Verify every sample
+
+```bash
+python research/diagnostic_path/smith_execution/verify.py \
+  research/diagnostic_path/smith_execution/runs/pilot20-run01
+```
+
+This re-checks each planned selector from the raw evidence, without Docker. It recomputes the fail/pass/fail outcomes, compares source hashes, checks that targets overlap the injected patch, and rebuilds every route from `calls.jsonl`. It writes `verification.csv` with one verdict per selector:
+
+- `VERIFIED`: the bug is reproduced and the path is complete.
+- `REVIEW`: the bug is reproduced, but the path or its target mapping has a recorded limitation.
+- `NOT_REPRODUCED`: the test did not give the required outcomes, so there is no path to verify.
+- `BROKEN`: the result contradicts its raw evidence.
+- `MISSING`: there is no result.
+
+`verify.py` uses only the standard library and can be copied anywhere. The runner hashes every Python file in this folder, so adding or changing one makes `--resume` reject an existing run.
 
 ## Local validation
 

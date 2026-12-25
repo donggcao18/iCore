@@ -39,9 +39,9 @@ class PipelineTest(unittest.TestCase):
             git("commit", "-qm", "working")
             source.write_text(source.read_text().replace("return 2", "return 1"))
             patch = git("diff").decode()
-            git("add", ".")
-            git("commit", "-qm", "buggy")
-            git("branch", "fixture")
+            # The real base branch is working; the bug exists only as a patch.
+            git("checkout", "--", ".")
+            git("branch", "-M", "main")
             evidence = root / "attempt"
             evidence.mkdir()
             trials = {}
